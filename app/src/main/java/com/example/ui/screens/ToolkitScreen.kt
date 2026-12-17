@@ -5,7 +5,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -21,22 +20,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.HideImage
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.SaveAlt
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,6 +48,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,11 +65,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -73,14 +75,11 @@ import androidx.compose.ui.unit.sp
 import com.example.crypto.KdfType
 import com.example.crypto.PassphraseGenerator
 import com.example.crypto.ShredStandard
-import com.example.data.AsymmetricKeyEntity
 import com.example.data.SafFileItem
 import com.example.data.StorageLocationEntity
-import com.example.security.SecuritySettings
-import com.example.ui.AdvancedToolkitDelegate
 import com.example.ui.FileCryptoUiState
 import com.example.ui.MetadataToolkitDelegate
-import com.example.ui.StegoUiState
+import com.example.ui.NotepadDelegate
 import com.example.ui.ToolkitSubTab
 import com.example.ui.ToolkitUiState
 import com.example.ui.theme.Cyan400
@@ -94,10 +93,8 @@ import com.example.ui.theme.Slate950
 fun ToolkitScreen(
     state: ToolkitUiState,
     storageLocations: List<StorageLocationEntity>,
-    asymmetricKeys: List<AsymmetricKeyEntity>,
     metadataToolkit: MetadataToolkitDelegate,
-    advancedToolkit: AdvancedToolkitDelegate,
-    securitySettings: SecuritySettings,
+    notepadDelegate: NotepadDelegate,
     onSwitchSubTab: (ToolkitSubTab) -> Unit,
     onSetFileCryptoMode: (Boolean) -> Unit,
     onSelectFileForCrypto: (Uri, Boolean) -> Unit,
@@ -119,39 +116,17 @@ fun ToolkitScreen(
     onCloseShredderMountedBrowser: () -> Unit,
     onAddMountedFileToShredder: (SafFileItem) -> Unit,
     onExecuteShred: () -> Unit,
-    onSelectStegoCarrier: (Uri) -> Unit,
-    onStegoPayloadChanged: (String) -> Unit,
-    onStegoPassphraseChanged: (String) -> Unit,
-    onUseLastEncryptedInStego: () -> Unit,
-    onEncodeStego: () -> Unit,
-    onSaveStegoPng: (Uri) -> Unit,
-    onSaveStegoToMountedStorage: (StorageLocationEntity) -> Unit,
-    onExtractStego: () -> Unit,
-    onClearStego: () -> Unit,
-    onLoadIntoDecrypt: (String) -> Unit,
-    onNewAsymKeyNameChanged: (String) -> Unit,
-    onGenerateOwnX25519: (String) -> Unit,
-    onGenerateOwnHybridPqc: (String) -> Unit,
-    onImportContactKey: (String, String) -> Unit,
-    onDeleteAsymKey: (Long) -> Unit,
-    onSelectAsymRecipient: (Long) -> Unit,
-    onSelectAsymOwnKey: (Long) -> Unit,
-    onAsymPlaintextChanged: (String) -> Unit,
-    onAsymDecryptInputChanged: (String) -> Unit,
-    onAsymEncrypt: () -> Unit,
-    onAsymDecrypt: () -> Unit,
-    onShamirSecretChanged: (String) -> Unit,
-    onShamirParamsChanged: (Int, Int) -> Unit,
-    onSplitShamir: () -> Unit,
-    onUpdateShamirCombineInput: (Int, String) -> Unit,
-    onAddShamirCombineSlot: () -> Unit,
-    onCombineShamir: () -> Unit,
-    onSaveShareToStorage: (StorageLocationEntity, Int, String) -> Unit,
-    onApplyPassphraseToEncrypt: (String) -> Unit,
     onCopySecret: (String, String) -> Unit,
-    onShowStatus: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var isViewingAppMenu by remember(state.activeSubTab) {
+        mutableStateOf(state.activeSubTab != ToolkitSubTab.NOTEPAD)
+    }
+
+    if (!isViewingAppMenu) {
+        BackHandler { isViewingAppMenu = true }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -160,144 +135,533 @@ fun ToolkitScreen(
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 720.dp)
+                .widthIn(max = 780.dp)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column {
-                Text("Crypto Toolkit", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Text(
-                    "File encryption, shredder, secret camera & voice, metadata forensics, PNG steganography, PQC+X25519, Ed25519 signing, offline P2P, and Argon2id benchmark.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            if (isViewingAppMenu) {
+                // ==============================================================
+                // TOOLKIT APPS LIST MENU (APPS LISTED DOWN)
+                // ==============================================================
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Cyan400.copy(alpha = 0.15f),
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.Apps, contentDescription = null, tint = Cyan400, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                            Text("Crypto Toolkit Apps", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Specialized military-grade security utilities. Tap any app below to explore its features and launch its workspace:",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
 
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ToolkitSubTab.entries.forEach { tab ->
-                    FilterChip(
-                        selected = state.activeSubTab == tab,
-                        onClick = { onSwitchSubTab(tab) },
-                        label = { Text(tab.title) },
-                        modifier = Modifier.testTag("toolkit_tab_${tab.name.lowercase()}")
+                    // 1. File & Folder Encryption App Card
+                    ToolkitAppMenuItemCard(
+                        title = "File & Folder Encryption",
+                        badge = "SECURITY • AES-256 & ARGON2ID",
+                        tagline = "Enterprise-grade authenticated encryption for whole files, documents, and folders.",
+                        icon = Icons.Default.Lock,
+                        accentColor = Cyan400,
+                        testTag = "toolkit_tab_files",
+                        features = listOf(
+                            "AES-256-GCM authenticated cipher preventing data tampering",
+                            "Argon2id (48 MiB) & PBKDF2-SHA512 key derivation resistance",
+                            "Hardware 2FA USB keyfile authentication support",
+                            "Automatic EXIF metadata scrubbing before encryption",
+                            "Direct backup export to mounted USB, phone, or cloud storage"
+                        ),
+                        onLaunch = {
+                            onSwitchSubTab(ToolkitSubTab.FILES)
+                            isViewingAppMenu = false
+                        }
                     )
+
+                    // 2. Military File Shredder App Card
+                    ToolkitAppMenuItemCard(
+                        title = "Military File Shredder",
+                        badge = "DATA DESTRUCTION • DOD 5220.22-M",
+                        tagline = "Permanent zeroization & multi-pass cryptographic overwrite beyond hardware recovery.",
+                        icon = Icons.Default.DeleteSweep,
+                        accentColor = Rose500,
+                        testTag = "toolkit_tab_shredder",
+                        features = listOf(
+                            "DoD 5220.22-M (3-Pass & 7-Pass ECE) compliant wiping",
+                            "Gutmann 35-Pass magnetic media cryptographic destruction",
+                            "Random filename & timestamp scrambling to eradicate index traces",
+                            "Live animated status indicator with real-time overwrite pass logs",
+                            "Connected storage browser to shred mounted USB & local files"
+                        ),
+                        onLaunch = {
+                            onSwitchSubTab(ToolkitSubTab.SHREDDER)
+                            isViewingAppMenu = false
+                        }
+                    )
+
+                    // 3. Metadata Scanner & Scraper App Card
+                    ToolkitAppMenuItemCard(
+                        title = "Metadata Scanner & Scraper",
+                        badge = "FORENSICS • ZERO-TRACE SANITIZER",
+                        tagline = "Deep forensic inspection of camera/GPS telemetry and zero-trace metadata stripping.",
+                        icon = Icons.Default.PhotoLibrary,
+                        accentColor = Color(0xFFFBBF24),
+                        testTag = "toolkit_tab_metadata",
+                        features = listOf(
+                            "Deep EXIF, GPS location, device serial & timestamp auditing",
+                            "Zero-trace metadata stripper removing surveillance headers",
+                            "Merged unified scanner & scraper in a single streamlined tool",
+                            "Side-by-side clean vs original telemetry audit preview",
+                            "Instant clean export and safe sharing to external apps"
+                        ),
+                        onLaunch = {
+                            onSwitchSubTab(ToolkitSubTab.METADATA)
+                            isViewingAppMenu = false
+                        }
+                    )
+
+                    // 4. Secure Encrypted Notepad App Card
+                    ToolkitAppMenuItemCard(
+                        title = "Secure Encrypted Notepad",
+                        badge = "VAULT SCRATCHPAD • ZERO-KNOWLEDGE RAM",
+                        tagline = "Confidential in-memory drafting with instant zeroization and encrypted vault export.",
+                        icon = Icons.Default.Description,
+                        accentColor = Emerald400,
+                        testTag = "toolkit_tab_notepad",
+                        features = listOf(
+                            "Ephemeral in-memory draft security never written in plain disk",
+                            "Master passphrase encryption before exporting payloads",
+                            "One-tap secure RAM buffer zeroization and memory scrubbing",
+                            "Direct synchronization with encrypted connected vault storage",
+                            "Built-in quick send sharing to Signal, Telegram, SMS, or email"
+                        ),
+                        onLaunch = {
+                            onSwitchSubTab(ToolkitSubTab.NOTEPAD)
+                            isViewingAppMenu = false
+                        }
+                    )
+
+                    Spacer(Modifier.height(24.dp))
+                }
+            } else {
+                // ==============================================================
+                // ACTIVE TOOL DETAIL VIEW (WITH FEATURES SHOWCASE & INTERACTIVE UI)
+                // ==============================================================
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Top Bar: Back to All Apps + Quick Navigation Switcher
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = { isViewingAppMenu = true },
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Icon(Icons.Default.ArrowBack, contentDescription = "Back to Apps", modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("All Apps Menu", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ToolkitSubTab.entries.forEach { tab ->
+                                FilterChip(
+                                    selected = state.activeSubTab == tab,
+                                    onClick = { onSwitchSubTab(tab) },
+                                    label = { Text(tab.title, fontSize = 11.sp) },
+                                    modifier = Modifier.testTag("toolkit_tab_${tab.name.lowercase()}"),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                                        selectedLabelColor = MaterialTheme.colorScheme.primary
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    // Scrollable content area for Features Showcase & Tool UI
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        // Features and Capabilities Showcase Card for Active Tool
+                        ToolFeaturesShowcaseCard(tool = state.activeSubTab)
+
+                        // Interactive Tool Content
+                        when (state.activeSubTab) {
+                            ToolkitSubTab.FILES -> {
+                                FileCryptoSection(
+                                    state = state.fileCrypto,
+                                    storageLocations = storageLocations,
+                                    onSetMode = onSetFileCryptoMode,
+                                    onSelectSource = onSelectFileForCrypto,
+                                    onPassphraseChanged = onFileCryptoPassphraseChanged,
+                                    onKdfChanged = onFileCryptoKdfChanged,
+                                    onToggleScrubBeforeEncrypt = onToggleFileScrubBeforeEncrypt,
+                                    onAttachKeyfile = onAttachFileCryptoKeyfile,
+                                    onClearKeyfile = onClearFileCryptoKeyfile,
+                                    onClear = onClearFileCrypto,
+                                    onExecuteToUri = onExecuteFileCryptoToUri,
+                                    onSaveToMountedStorage = onEncryptFileToMountedStorage
+                                )
+                            }
+                            ToolkitSubTab.SHREDDER -> {
+                                ShredderSection(
+                                    state = state.shredder,
+                                    storageLocations = storageLocations,
+                                    onAddTargets = onAddShredTargets,
+                                    onRemoveTarget = onRemoveShredTarget,
+                                    onClearQueue = onClearShredQueue,
+                                    onSelectStandard = onSelectShredStandard,
+                                    onToggleScrambleName = onToggleShredScrambleName,
+                                    onToggleVerifyFinalPass = onToggleShredVerifyFinalPass,
+                                    onLoadMountedFiles = onLoadMountedFilesForShredder,
+                                    onCloseMountedBrowser = onCloseShredderMountedBrowser,
+                                    onAddMountedFile = onAddMountedFileToShredder,
+                                    onExecuteShred = onExecuteShred
+                                )
+                            }
+                            ToolkitSubTab.METADATA -> {
+                                UnifiedMetadataSection(
+                                    scannerState = state.metadataScanner,
+                                    scraperState = state.metadataScraper,
+                                    storageLocations = storageLocations,
+                                    delegate = metadataToolkit,
+                                    onCopySecret = onCopySecret
+                                )
+                            }
+                            ToolkitSubTab.NOTEPAD -> {
+                                NotepadScreen(
+                                    delegate = notepadDelegate,
+                                    onCopySecret = onCopySecret
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(32.dp))
+                    }
                 }
             }
-
-            when (state.activeSubTab) {
-                ToolkitSubTab.FILES -> FileCryptoSection(
-                    state = state.fileCrypto,
-                    storageLocations = storageLocations,
-                    onSetMode = onSetFileCryptoMode,
-                    onSelectSource = onSelectFileForCrypto,
-                    onPassphraseChanged = onFileCryptoPassphraseChanged,
-                    onKdfChanged = onFileCryptoKdfChanged,
-                    onToggleScrubBeforeEncrypt = onToggleFileScrubBeforeEncrypt,
-                    onAttachKeyfile = onAttachFileCryptoKeyfile,
-                    onClearKeyfile = onClearFileCryptoKeyfile,
-                    onClear = onClearFileCrypto,
-                    onExecuteToUri = onExecuteFileCryptoToUri,
-                    onSaveToMountedStorage = onEncryptFileToMountedStorage
-                )
-                ToolkitSubTab.SHREDDER -> ShredderSection(
-                    state = state.shredder,
-                    storageLocations = storageLocations,
-                    onAddTargets = onAddShredTargets,
-                    onRemoveTarget = onRemoveShredTarget,
-                    onClearQueue = onClearShredQueue,
-                    onSelectStandard = onSelectShredStandard,
-                    onToggleScrambleName = onToggleShredScrambleName,
-                    onToggleVerifyFinalPass = onToggleShredVerifyFinalPass,
-                    onLoadMountedFiles = onLoadMountedFilesForShredder,
-                    onCloseMountedBrowser = onCloseShredderMountedBrowser,
-                    onAddMountedFile = onAddMountedFileToShredder,
-                    onExecuteShred = onExecuteShred
-                )
-                ToolkitSubTab.CAMERA_AUDIO -> ToolkitCameraAudioSection(
-                    delegate = advancedToolkit,
-                    storageLocations = storageLocations
-                )
-                ToolkitSubTab.METADATA_SCAN -> MetadataScannerSection(
-                    state = state.metadataScanner,
-                    delegate = metadataToolkit,
-                    onCopySecret = onCopySecret
-                )
-                ToolkitSubTab.METADATA_SCRAPE -> MetadataScraperSection(
-                    state = state.metadataScraper,
-                    storageLocations = storageLocations,
-                    delegate = metadataToolkit,
-                    onCopySecret = onCopySecret
-                )
-                ToolkitSubTab.STEGO -> StegoSection(
-                    state = state.stego,
-                    storageLocations = storageLocations,
-                    onSelectCarrier = onSelectStegoCarrier,
-                    onPayloadChanged = onStegoPayloadChanged,
-                    onPassphraseChanged = onStegoPassphraseChanged,
-                    onUseLastEncrypted = onUseLastEncryptedInStego,
-                    onEncodeStego = onEncodeStego,
-                    onSaveStegoPng = onSaveStegoPng,
-                    onSaveToMountedStorage = onSaveStegoToMountedStorage,
-                    onExtractStego = onExtractStego,
-                    onClear = onClearStego,
-                    onLoadIntoDecrypt = onLoadIntoDecrypt,
-                    onCopySecret = onCopySecret
-                )
-                ToolkitSubTab.ASYMMETRIC -> AsymmetricSection(
-                    state = state.asymmetric,
-                    keys = asymmetricKeys,
-                    onNewKeyNameChanged = onNewAsymKeyNameChanged,
-                    onGenerateOwnKey = onGenerateOwnX25519,
-                    onGenerateHybridPqcKey = onGenerateOwnHybridPqc,
-                    onImportContactKey = onImportContactKey,
-                    onDeleteKey = onDeleteAsymKey,
-                    onSelectRecipient = onSelectAsymRecipient,
-                    onSelectOwnKey = onSelectAsymOwnKey,
-                    onPlaintextChanged = onAsymPlaintextChanged,
-                    onDecryptInputChanged = onAsymDecryptInputChanged,
-                    onEncrypt = onAsymEncrypt,
-                    onDecrypt = onAsymDecrypt,
-                    onCopySecret = onCopySecret,
-                    onShowStatus = onShowStatus
-                )
-                ToolkitSubTab.SIGNER -> Ed25519SignerSection(
-                    delegate = advancedToolkit,
-                    storageLocations = storageLocations,
-                    onCopySecret = onCopySecret
-                )
-                ToolkitSubTab.P2P -> P2pTransferSection(
-                    delegate = advancedToolkit,
-                    onCopySecret = onCopySecret,
-                    onLoadIntoDecrypt = onLoadIntoDecrypt
-                )
-                ToolkitSubTab.SHAMIR -> ShamirSection(
-                    state = state.shamir,
-                    storageLocations = storageLocations,
-                    onSecretChanged = onShamirSecretChanged,
-                    onParamsChanged = onShamirParamsChanged,
-                    onSplit = onSplitShamir,
-                    onUpdateCombineInput = onUpdateShamirCombineInput,
-                    onAddCombineSlot = onAddShamirCombineSlot,
-                    onCombine = onCombineShamir,
-                    onSaveShareToStorage = onSaveShareToStorage,
-                    onApplyToEncrypt = onApplyPassphraseToEncrypt,
-                    onCopySecret = onCopySecret,
-                    onShowStatus = onShowStatus
-                )
-                ToolkitSubTab.BREACH -> BreachAndBenchmarkSection(
-                    delegate = advancedToolkit,
-                    securitySettings = securitySettings
-                )
-            }
-            Spacer(Modifier.height(24.dp))
         }
     }
 }
+
+/**
+ * Clean, app-like card used in the Toolkit Apps Listed Down menu.
+ */
+@Composable
+private fun ToolkitAppMenuItemCard(
+    title: String,
+    badge: String,
+    tagline: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    accentColor: Color,
+    testTag: String,
+    features: List<String>,
+    onLaunch: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onLaunch)
+            .testTag(testTag),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.4f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // App Header Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = accentColor.copy(alpha = 0.18f),
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(24.dp))
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Surface(
+                        color = accentColor.copy(alpha = 0.15f),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = badge,
+                            color = accentColor,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                Icon(
+                    Icons.Default.ChevronRight,
+                    contentDescription = "Open $title",
+                    tint = accentColor,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+
+            Text(
+                text = tagline,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp
+            )
+
+            // Features Checklist / Highlights
+            Surface(
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "FEATURES & CAPABILITIES",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accentColor,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp
+                    )
+                    features.take(4).forEach { feat ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = accentColor, modifier = Modifier.size(12.dp))
+                            Text(feat, style = MaterialTheme.typography.bodySmall, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+            }
+
+            // Launch Action Button
+            Button(
+                onClick = onLaunch,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = Color.Black)
+            ) {
+                Icon(Icons.Default.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Launch Tool & Features", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+/**
+ * Prominent Feature Showcase Card displayed at the top of the active tool view.
+ */
+@Composable
+private fun ToolFeaturesShowcaseCard(tool: ToolkitSubTab) {
+    val (title, badge, color, summary, featureDetails) = when (tool) {
+        ToolkitSubTab.FILES -> Quintuple(
+            "File & Folder Encryption Features",
+            "AES-256-GCM • ARGON2ID (48 MiB) • 2FA KEYFILE",
+            Cyan400,
+            "Authenticated symmetric encryption safeguarding whole files, folders, and archives against state-level surveillance and physical theft.",
+            listOf(
+                "Authenticated AES-256-GCM" to "Provides simultaneous confidentiality and integrity verification. Any unauthorized byte tampering triggers instant decryption failure.",
+                "Argon2id Memory-Hard KDF" to "Configured with 48 MiB memory cost and 3 passes to nullify GPU and ASIC parallel password-cracking farms. PBKDF2-SHA512 fallback available.",
+                "Hardware 2FA Keyfile Binding" to "Cryptographically salts and keys passwords with external physical files (e.g., from USB drives or security tokens).",
+                "EXIF Pre-Scrubbing" to "Strips device, camera, and GPS metadata headers from files prior to encryption to ensure zero forensic trace leakage.",
+                "Direct Connected Storage Export" to "Directly writes encrypted payloads (.cvfile) to mounted USB flash drives, phone storage, and secure cloud directories."
+            )
+        )
+        ToolkitSubTab.SHREDDER -> Quintuple(
+            "Military File Shredder Features",
+            "DOD 5220.22-M • GUTMANN 35-PASS • NIST 800-88",
+            Rose500,
+            "Cryptographically sanitizes and permanently destroys files and directories beyond the reach of forensic hardware recovery equipment.",
+            listOf(
+                "DoD 5220.22-M (ECE 7-Pass)" to "National Industrial Security Program Operating Manual standard using alternating patterns, complements, and pseudo-random verification passes.",
+                "Peter Gutmann 35-Pass Wipe" to "Original 35-pass algorithm designed to neutralize Magnetic Force Microscopy (MFM) and PRML head recovery on magnetic storage.",
+                "Random Filename Scrambling" to "Renames targets with randomized high-entropy alphanumeric strings before unlinking to eliminate directory entry forensic traces.",
+                "Real-Time Overwrite Status Logs" to "Animated sector-by-sector overwrite progress indicator with live verification and secure status telemetry.",
+                "Mounted Storage Direct Shredding" to "Browse mounted external USB drives and device folders to queue batches of files for instant permanent destruction."
+            )
+        )
+        ToolkitSubTab.METADATA -> Quintuple(
+            "Metadata Scanner & Scraper Features",
+            "FORENSIC AUDITING • EXIF / GPS / XMP PURGE",
+            Color(0xFFFBBF24),
+            "Dual-purpose forensic utility to inspect hidden camera, GPS, and device telemetry, and strip tracking headers before sharing.",
+            listOf(
+                "Comprehensive Telemetry Audit" to "Extracts hidden camera make, lens model, aperture, ISO, exposure, exact timestamp, software, and device identifiers.",
+                "GPS Coordinate Detection" to "Pinpoints embedded latitude, longitude, and altitude coordinates that inadvertently reveal physical home or work locations.",
+                "Zero-Trace Metadata Sanitization" to "Losslessly decodes and re-encodes images without EXIF, XMP, IPTC, or camera markers, outputting clean privacy-safe photos.",
+                "Side-by-Side Verification" to "Unified workspace compares original dirty headers against sanitized images to verify zero remaining metadata leakage.",
+                "Safe Share & Export" to "Instantly exports sanitized pictures to device storage or shares clean media directly to communication channels."
+            )
+        )
+        ToolkitSubTab.NOTEPAD -> Quintuple(
+            "Secure Encrypted Notepad Features",
+            "ZERO-KNOWLEDGE RAM • MILITARY CIPHER EXPORT",
+            Emerald400,
+            "Confidential in-memory drafting scratchpad with instant RAM zeroization and direct encrypted vault integration.",
+            listOf(
+                "Ephemeral In-Memory Security" to "Notes live strictly in active encrypted memory without generating temporary unencrypted cache files on device flash storage.",
+                "Master Passphrase Encryption" to "Protects notes with user-chosen passphrases and generates standard CV2 authenticated ciphertext payloads.",
+                "One-Tap RAM Zeroization" to "Zeroizes character buffers in memory immediately upon request, wiping all remnants from active device memory.",
+                "CipherVault Storage Integration" to "Save encrypted notes directly into connected USB drives, cloud folders, or the built-in encrypted message vault.",
+                "Quick Send Integrations" to "Directly dispatch encrypted note payloads to Signal, WhatsApp, Telegram, SMS, or email without copy-paste friction."
+            )
+        )
+    }
+
+    var isExpanded by remember { mutableStateOf(true) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.5f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { isExpanded = !isExpanded },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.Security, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
+                    Column {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = color
+                        )
+                        Text(
+                            text = badge,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontSize = 9.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Text(
+                    text = if (isExpanded) "Hide Specs ▲" else "View Specs ▼",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = color,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            if (isExpanded) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 12.sp
+                )
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        featureDetails.forEach { (name, desc) ->
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = color, modifier = Modifier.size(12.dp))
+                                    Text(name, fontWeight = FontWeight.Bold, fontSize = 11.sp, color = color)
+                                }
+                                Text(
+                                    text = desc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class Quintuple<A, B, C, D, E>(
+    val first: A,
+    val second: B,
+    val third: C,
+    val fourth: D,
+    val fifth: E
+)
 
 @Composable
 private fun FileCryptoSection(
@@ -337,9 +701,9 @@ private fun FileCryptoSection(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("STREAMING FILE & PHOTO CRYPTO", style = MaterialTheme.typography.labelSmall, color = Emerald400)
+            Text("STREAMING FILE, FOLDER & PHOTO CRYPTO", style = MaterialTheme.typography.labelSmall, color = Emerald400)
             Text(
-                "Encrypts PDFs, ZIPs, photos, and documents in 64 KB AES-256-GCM chunks with encrypted original filenames and optional automatic metadata scrubbing.",
+                "Encrypts files, folders, PDFs, ZIPs, photos, and documents in 64 KB AES-256-GCM chunks with encrypted original filenames and optional automatic metadata scrubbing.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -515,238 +879,6 @@ private fun FileCryptoSection(
             state.error?.let { err ->
                 Text(err, style = MaterialTheme.typography.bodySmall, color = Rose500, fontWeight = FontWeight.SemiBold)
             }
-        }
-    }
-}
-
-@Composable
-private fun StegoSection(
-    state: StegoUiState,
-    storageLocations: List<StorageLocationEntity>,
-    onSelectCarrier: (Uri) -> Unit,
-    onPayloadChanged: (String) -> Unit,
-    onPassphraseChanged: (String) -> Unit,
-    onUseLastEncrypted: () -> Unit,
-    onEncodeStego: () -> Unit,
-    onSaveStegoPng: (Uri) -> Unit,
-    onSaveToMountedStorage: (StorageLocationEntity) -> Unit,
-    onExtractStego: () -> Unit,
-    onClear: () -> Unit,
-    onLoadIntoDecrypt: (String) -> Unit,
-    onCopySecret: (String, String) -> Unit
-) {
-    val clipboard = LocalClipboardManager.current
-    var showStegoPass by remember { mutableStateOf(false) }
-
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) onSelectCarrier(uri)
-    }
-    val imageFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) onSelectCarrier(uri)
-    }
-    val savePngLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
-        if (uri != null) onSaveStegoPng(uri)
-    }
-
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("AES-256-GCM SCATTERED LSB STEGANOGRAPHY", style = MaterialTheme.typography.labelSmall, color = Cyan400)
-            Text(
-                "Encrypts and scatters hidden payloads uniformly across lossless PNG pixels using Argon2id + HMAC-SHA256 permutation with zero header signatures.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("pick_stego_image_button")
-                ) {
-                    Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Pick Photo")
-                }
-                OutlinedButton(
-                    onClick = { imageFilePicker.launch(arrayOf("image/*")) },
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("pick_stego_file_button")
-                ) {
-                    Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Pick Image File")
-                }
-            }
-
-            if (state.carrierName != null) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Slate950,
-                    border = BorderStroke(1.dp, Cyan400.copy(alpha = 0.4f))
-                ) {
-                    Text(
-                        text = "Carrier: ${state.carrierName} (~${state.carrierCapacityBytes} B V2 scatter capacity)",
-                        fontFamily = JetBrainsMono,
-                        fontSize = 12.sp,
-                        color = Cyan400,
-                        modifier = Modifier.fillMaxWidth().padding(12.dp)
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = state.stegoPassphrase,
-                onValueChange = onPassphraseChanged,
-                label = { Text("Stego Carrier Password (Optional Argon2id)") },
-                placeholder = { Text("Locks pixel scatter & inner AES-256-GCM layer") },
-                visualTransformation = if (showStegoPass) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = {
-                                onPassphraseChanged(PassphraseGenerator.generateComplexKey(18, true))
-                                showStegoPass = true
-                            },
-                            modifier = Modifier.testTag("stego_generate_pass_button")
-                        ) {
-                            Icon(Icons.Default.Key, contentDescription = "Generate stego carrier password", tint = Emerald400)
-                        }
-                        IconButton(onClick = { showStegoPass = !showStegoPass }) {
-                            Text(if (showStegoPass) "Hide" else "Show", style = MaterialTheme.typography.labelSmall, color = Cyan400)
-                        }
-                    }
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("stego_passphrase_input")
-            )
-
-            OutlinedTextField(
-                value = state.hiddenPayloadInput,
-                onValueChange = onPayloadChanged,
-                label = { Text("Encrypted Payload or Secret to Hide") },
-                trailingIcon = {
-                    IconButton(onClick = { clipboard.getText()?.text?.let(onPayloadChanged) }) {
-                        Icon(Icons.Default.ContentPaste, contentDescription = "Paste payload", tint = Emerald400)
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().height(110.dp).testTag("stego_payload_input")
-            )
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = onUseLastEncrypted,
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("stego_load_last_encrypted_button")
-                ) {
-                    Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Load Last Cipher")
-                }
-                OutlinedButton(
-                    onClick = onClear,
-                    modifier = Modifier.height(48.dp).testTag("stego_clear_button")
-                ) {
-                    Icon(Icons.Default.DeleteSweep, contentDescription = "Clear stego fields", tint = Rose500)
-                }
-            }
-
-            if (state.isProcessing) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Cyan400)
-                    Text("Processing lossless LSB pixels...", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onEncodeStego,
-                    enabled = state.carrierUri != null && state.hiddenPayloadInput.isNotBlank() && !state.isProcessing,
-                    colors = ButtonDefaults.buttonColors(containerColor = Emerald500, contentColor = Color.Black),
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("embed_stego_button")
-                ) {
-                    Icon(Icons.Default.HideImage, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Hide in PNG", fontWeight = FontWeight.Bold)
-                }
-
-                OutlinedButton(
-                    onClick = onExtractStego,
-                    enabled = state.carrierUri != null && !state.isProcessing,
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("extract_stego_button")
-                ) {
-                    Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Extract Hidden")
-                }
-            }
-
-            state.encodedPreview?.let { bmp ->
-                Image(
-                    bitmap = bmp.asImageBitmap(),
-                    contentDescription = "Encoded steganography PNG preview",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(10.dp))
-                )
-                Button(
-                    onClick = { savePngLauncher.launch("covert_image_${System.currentTimeMillis()}.png") },
-                    colors = ButtonDefaults.buttonColors(containerColor = Cyan400, contentColor = Color.Black),
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("save_stego_png_button")
-                ) {
-                    Icon(Icons.Default.SaveAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Save Lossless Stego PNG", fontWeight = FontWeight.Bold)
-                }
-
-                if (storageLocations.isNotEmpty()) {
-                    Text("Or save stego PNG directly to Mounted Storage:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        storageLocations.forEach { loc ->
-                            OutlinedButton(
-                                onClick = { onSaveToMountedStorage(loc) },
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) {
-                                Icon(Icons.Default.Upload, contentDescription = null, modifier = Modifier.size(14.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(loc.label, maxLines = 1)
-                            }
-                        }
-                    }
-                }
-            }
-
-            state.extractedPayload?.let { extracted ->
-                Surface(shape = RoundedCornerShape(12.dp), color = Slate950, border = BorderStroke(1.dp, Cyan400.copy(alpha = 0.4f))) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Extracted Payload:", style = MaterialTheme.typography.labelSmall, color = Cyan400)
-                        Text(extracted, fontFamily = JetBrainsMono, fontSize = 11.sp, color = Cyan400, maxLines = 5)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { onCopySecret(extracted, "Extracted payload copied") },
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                            ) {
-                                Text("Copy")
-                            }
-                            Button(
-                                onClick = { onLoadIntoDecrypt(extracted) },
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                            ) {
-                                Text("Open in Decrypt")
-                            }
-                        }
-                    }
-                }
-            }
-
-            state.statusMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Emerald400) }
-            state.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Rose500, fontWeight = FontWeight.SemiBold) }
         }
     }
 }

@@ -37,6 +37,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ui.CipherSubTab
 import com.example.ui.VaultTab
 import com.example.ui.VaultViewModel
 import com.example.ui.components.CipherBottomNav
@@ -46,9 +47,11 @@ import com.example.ui.components.SecuritySettingsDialog
 import com.example.ui.components.StorageBrowserDialog
 import com.example.ui.screens.CalculatorCoverScreen
 import com.example.ui.screens.DecryptScreen
+import com.example.ui.screens.EncryptDecryptUnifiedScreen
 import com.example.ui.screens.EncryptScreen
 import com.example.ui.screens.NotepadScreen
 import com.example.ui.screens.PassphraseScreen
+import com.example.ui.screens.StegoScreen
 import com.example.ui.screens.ToolkitScreen
 import com.example.ui.screens.VaultScreen
 import com.example.ui.theme.MyApplicationTheme
@@ -110,6 +113,7 @@ fun CipherVaultApp(
     viewModel: VaultViewModel = viewModel()
 ) {
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
+    val cipherSubTab by viewModel.cipherSubTab.collectAsStateWithLifecycle()
     val encryptState by viewModel.encryptState.collectAsStateWithLifecycle()
     val decryptState by viewModel.decryptState.collectAsStateWithLifecycle()
     val keygenState by viewModel.keygenState.collectAsStateWithLifecycle()
@@ -248,40 +252,26 @@ fun CipherVaultApp(
                         label = "TabContentAnimation"
                     ) { tab ->
                         when (tab) {
-                            VaultTab.ENCRYPT -> EncryptScreen(
-                                state = encryptState,
+                            VaultTab.ENCRYPT -> EncryptDecryptUnifiedScreen(
+                                encryptState = encryptState,
+                                decryptState = decryptState,
                                 onPlaintextChanged = viewModel::onPlaintextChanged,
-                                onPassphraseChanged = viewModel::onEncryptPassphraseChanged,
-                                onConfirmPassphraseChanged = viewModel::onConfirmPassphraseChanged,
-                                onToggleConfirmPassphrase = viewModel::onToggleConfirmPassphrase,
-                                onTogglePassphraseVisibility = viewModel::toggleEncryptPassphraseVisibility,
+                                onEncryptPassphraseChanged = viewModel::onEncryptPassphraseChanged,
+                                onToggleEncryptPassphraseVisibility = viewModel::toggleEncryptPassphraseVisibility,
                                 onCipherModeSelected = viewModel::onCipherModeSelected,
-                                onKdfSelected = viewModel::onKdfSelected,
-                                onExpirationSelected = viewModel::onExpirationSelected,
-                                onKeyHintChanged = viewModel::onKeyHintChanged,
-                                onTitleChanged = viewModel::onEncryptTitleChanged,
-                                onTagsChanged = viewModel::onEncryptTagsChanged,
-                                onBurnAfterReadingChanged = viewModel::onBurnAfterReadingChanged,
-                                onAttachKeyfile = viewModel::attachEncryptKeyfile,
-                                onClearKeyfile = viewModel::clearEncryptKeyfile,
+                                onAttachEncryptKeyfile = viewModel::attachEncryptKeyfile,
+                                onClearEncryptKeyfile = viewModel::clearEncryptKeyfile,
                                 onCopySecret = viewModel::copySecret,
-                                onHideInStego = viewModel::useLastEncryptedInStego,
                                 onShowStatus = viewModel::showStatus,
-                                onEncrypt = viewModel::performEncrypt,
-                                onSaveToVault = viewModel::saveEncryptedToVault,
-                                onClear = viewModel::clearEncrypt
-                            )
-
-                            VaultTab.DECRYPT -> DecryptScreen(
-                                state = decryptState,
-                                onPayloadChanged = viewModel::onPayloadInputChanged,
-                                onPassphraseChanged = viewModel::onDecryptPassphraseChanged,
-                                onTogglePassphraseVisibility = viewModel::toggleDecryptPassphraseVisibility,
-                                onAttachKeyfile = viewModel::attachDecryptKeyfile,
-                                onClearKeyfile = viewModel::clearDecryptKeyfile,
-                                onCopySecret = viewModel::copySecret,
-                                onDecrypt = viewModel::performDecrypt,
-                                onClear = viewModel::clearDecrypt
+                                onPerformEncrypt = viewModel::performEncrypt,
+                                onSaveEncryptedToVault = viewModel::saveEncryptedToVault,
+                                onPayloadInputChanged = viewModel::onPayloadInputChanged,
+                                onDecryptPassphraseChanged = viewModel::onDecryptPassphraseChanged,
+                                onToggleDecryptPassphraseVisibility = viewModel::toggleDecryptPassphraseVisibility,
+                                onAttachDecryptKeyfile = viewModel::attachDecryptKeyfile,
+                                onClearDecryptKeyfile = viewModel::clearDecryptKeyfile,
+                                onPerformDecrypt = viewModel::performDecrypt,
+                                onClearDecrypt = viewModel::clearDecrypt
                             )
 
                             VaultTab.VAULT -> VaultScreen(
@@ -319,18 +309,28 @@ fun CipherVaultApp(
                                 onShowStatus = viewModel::showStatus
                             )
 
-                            VaultTab.NOTEPAD -> NotepadScreen(
-                                delegate = viewModel.notepadDelegate,
-                                onCopySecret = viewModel::copySecret
+                            VaultTab.STEGO -> StegoScreen(
+                                state = toolkitState.stego,
+                                storageLocations = storageLocations,
+                                onSelectCarrier = viewModel::selectStegoCarrier,
+                                onPayloadChanged = viewModel::onStegoPayloadInputChanged,
+                                onPassphraseChanged = viewModel::onStegoPassphraseChanged,
+                                onUseLastEncrypted = viewModel::useLastEncryptedInStego,
+                                onEncodeStego = viewModel::encodeStegoPreview,
+                                onSaveStegoPng = viewModel::saveStegoPngToUri,
+                                onSaveToMountedStorage = viewModel::saveStegoPngToMountedStorage,
+                                onExtractStego = viewModel::extractStegoFromCarrier,
+                                onClear = viewModel::clearStego,
+                                onLoadIntoDecrypt = viewModel::loadPayloadIntoDecrypt,
+                                onCopySecret = viewModel::copySecret,
+                                onShowStatus = viewModel::showStatus
                             )
 
-                            VaultTab.TOOLKIT -> ToolkitScreen(
-                                state = toolkitState,
+                            VaultTab.NOTEPAD -> ToolkitScreen(
+                                state = toolkitState.copy(activeSubTab = com.example.ui.ToolkitSubTab.NOTEPAD),
                                 storageLocations = storageLocations,
-                                asymmetricKeys = asymmetricKeys,
                                 metadataToolkit = viewModel.metadataToolkit,
-                                advancedToolkit = viewModel.advancedToolkit,
-                                securitySettings = securitySettings,
+                                notepadDelegate = viewModel.notepadDelegate,
                                 onSwitchSubTab = viewModel::switchToolkitSubTab,
                                 onSetFileCryptoMode = viewModel::setFileCryptoMode,
                                 onSelectFileForCrypto = viewModel::selectFileForCrypto,
@@ -352,37 +352,36 @@ fun CipherVaultApp(
                                 onCloseShredderMountedBrowser = viewModel::closeShredderMountedBrowser,
                                 onAddMountedFileToShredder = viewModel::addMountedFileToShredder,
                                 onExecuteShred = viewModel::executeShredQueue,
-                                onSelectStegoCarrier = viewModel::selectStegoCarrier,
-                                onStegoPayloadChanged = viewModel::onStegoPayloadInputChanged,
-                                onStegoPassphraseChanged = viewModel::onStegoPassphraseChanged,
-                                onUseLastEncryptedInStego = viewModel::useLastEncryptedInStego,
-                                onEncodeStego = viewModel::encodeStegoPreview,
-                                onSaveStegoPng = viewModel::saveStegoPngToUri,
-                                onSaveStegoToMountedStorage = viewModel::saveStegoPngToMountedStorage,
-                                onExtractStego = viewModel::extractStegoFromCarrier,
-                                onClearStego = viewModel::clearStego,
-                                onLoadIntoDecrypt = viewModel::loadPayloadIntoDecrypt,
-                                onNewAsymKeyNameChanged = viewModel::onNewAsymmetricKeyNameChanged,
-                                onGenerateOwnX25519 = viewModel::generateOwnX25519KeyPair,
-                                onGenerateOwnHybridPqc = viewModel::generateOwnHybridPqcKeyPair,
-                                onImportContactKey = viewModel::importContactPublicKey,
-                                onDeleteAsymKey = viewModel::deleteAsymmetricKey,
-                                onSelectAsymRecipient = viewModel::selectAsymmetricRecipient,
-                                onSelectAsymOwnKey = viewModel::selectAsymmetricOwnKey,
-                                onAsymPlaintextChanged = viewModel::onAsymmetricPlaintextChanged,
-                                onAsymDecryptInputChanged = viewModel::onAsymmetricDecryptInputChanged,
-                                onAsymEncrypt = viewModel::performAsymmetricEncrypt,
-                                onAsymDecrypt = viewModel::performAsymmetricDecrypt,
-                                onShamirSecretChanged = viewModel::onShamirSecretChanged,
-                                onShamirParamsChanged = viewModel::onShamirParamsChanged,
-                                onSplitShamir = viewModel::splitShamirSecret,
-                                onUpdateShamirCombineInput = viewModel::updateShamirCombineInput,
-                                onAddShamirCombineSlot = viewModel::addShamirCombineSlot,
-                                onCombineShamir = viewModel::combineShamirShares,
-                                onSaveShareToStorage = viewModel::saveShareToMountedStorage,
-                                onApplyPassphraseToEncrypt = viewModel::applyPassphraseToEncrypt,
-                                onCopySecret = viewModel::copySecret,
-                                onShowStatus = viewModel::showStatus
+                                onCopySecret = viewModel::copySecret
+                            )
+
+                            VaultTab.TOOLKIT -> ToolkitScreen(
+                                state = toolkitState,
+                                storageLocations = storageLocations,
+                                metadataToolkit = viewModel.metadataToolkit,
+                                notepadDelegate = viewModel.notepadDelegate,
+                                onSwitchSubTab = viewModel::switchToolkitSubTab,
+                                onSetFileCryptoMode = viewModel::setFileCryptoMode,
+                                onSelectFileForCrypto = viewModel::selectFileForCrypto,
+                                onFileCryptoPassphraseChanged = viewModel::onFileCryptoPassphraseChanged,
+                                onFileCryptoKdfChanged = viewModel::onFileCryptoKdfChanged,
+                                onToggleFileScrubBeforeEncrypt = viewModel::onToggleFileScrubBeforeEncrypt,
+                                onAttachFileCryptoKeyfile = viewModel::attachFileCryptoKeyfile,
+                                onClearFileCryptoKeyfile = viewModel::clearFileCryptoKeyfile,
+                                onClearFileCrypto = viewModel::clearFileCrypto,
+                                onExecuteFileCryptoToUri = viewModel::executeFileCryptoToUri,
+                                onEncryptFileToMountedStorage = viewModel::encryptFileToMountedStorage,
+                                onAddShredTargets = viewModel::addShredTargets,
+                                onRemoveShredTarget = viewModel::removeShredTarget,
+                                onClearShredQueue = viewModel::clearShredQueue,
+                                onSelectShredStandard = viewModel::setShredStandard,
+                                onToggleShredScrambleName = viewModel::setShredScrambleName,
+                                onToggleShredVerifyFinalPass = viewModel::setShredVerifyFinalPass,
+                                onLoadMountedFilesForShredder = viewModel::loadMountedFilesForShredder,
+                                onCloseShredderMountedBrowser = viewModel::closeShredderMountedBrowser,
+                                onAddMountedFileToShredder = viewModel::addMountedFileToShredder,
+                                onExecuteShred = viewModel::executeShredQueue,
+                                onCopySecret = viewModel::copySecret
                             )
 
                             VaultTab.KEYGEN -> PassphraseScreen(

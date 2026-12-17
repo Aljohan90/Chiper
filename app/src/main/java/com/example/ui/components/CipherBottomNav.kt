@@ -10,15 +10,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.EnhancedEncryption
+import androidx.compose.material.icons.filled.HideImage
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.EnhancedEncryption
+import androidx.compose.material.icons.outlined.HideImage
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -54,13 +54,6 @@ private val cipherNavItems = listOf(
         testTag = "nav_encrypt_tab"
     ),
     NavItem(
-        tab = VaultTab.DECRYPT,
-        label = "Decrypt",
-        selectedIcon = Icons.Filled.LockOpen,
-        unselectedIcon = Icons.Outlined.LockOpen,
-        testTag = "nav_decrypt_tab"
-    ),
-    NavItem(
         tab = VaultTab.VAULT,
         label = "Vault",
         selectedIcon = Icons.Filled.EnhancedEncryption,
@@ -68,11 +61,11 @@ private val cipherNavItems = listOf(
         testTag = "nav_vault_tab"
     ),
     NavItem(
-        tab = VaultTab.NOTEPAD,
-        label = "Notepad",
-        selectedIcon = Icons.Filled.EditNote,
-        unselectedIcon = Icons.Outlined.EditNote,
-        testTag = "nav_notepad_tab"
+        tab = VaultTab.STEGO,
+        label = "Stego",
+        selectedIcon = Icons.Filled.HideImage,
+        unselectedIcon = Icons.Outlined.HideImage,
+        testTag = "nav_stego_tab"
     ),
     NavItem(
         tab = VaultTab.TOOLKIT,

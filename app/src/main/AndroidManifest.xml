@@ -126,10 +126,24 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.example.ciphervault.widget.ACTION_UPDATE_STATUS" />
+                <action android:name="com.example.ciphervault.widget.ACTION_TOGGLE_COLLAPSE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/quick_crypto_widget_info" />
+        </receiver>
+
+        <!-- Home Screen 1x1 Quick Popup Widget Provider -->
+        <receiver
+            android:name=".widget.QuickPopupWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_popup_1x1_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_popup_widget_info" />
         </receiver>
 
         <provider

@@ -43,6 +43,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -634,3 +639,61 @@ fun MetadataScraperSection(
         }
     }
 }
+
+enum class MetadataViewMode(val label: String) {
+    INSPECT("Forensic Scanner"),
+    SCRUB("Lossless Scrubber & Batch")
+}
+
+@Composable
+fun UnifiedMetadataSection(
+    scannerState: MetadataScannerUiState,
+    scraperState: MetadataScraperUiState,
+    storageLocations: List<StorageLocationEntity>,
+    delegate: MetadataToolkitDelegate,
+    onCopySecret: (String, String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var mode by remember { mutableStateOf(MetadataViewMode.INSPECT) }
+
+    LaunchedEffect(scraperState.selectedScrubUri) {
+        if (scraperState.selectedScrubUri != null && mode == MetadataViewMode.INSPECT) {
+            mode = MetadataViewMode.SCRUB
+        }
+    }
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            MetadataViewMode.entries.forEach { item ->
+                FilterChip(
+                    selected = mode == item,
+                    onClick = { mode = item },
+                    label = { Text(item.label) },
+                    modifier = Modifier.testTag("meta_mode_${item.name.lowercase()}")
+                )
+            }
+        }
+
+        when (mode) {
+            MetadataViewMode.INSPECT -> {
+                MetadataScannerSection(
+                    state = scannerState,
+                    delegate = delegate,
+                    onCopySecret = onCopySecret
+                )
+            }
+            MetadataViewMode.SCRUB -> {
+                MetadataScraperSection(
+                    state = scraperState,
+                    storageLocations = storageLocations,
+                    delegate = delegate,
+                    onCopySecret = onCopySecret
+                )
+            }
+        }
+    }
+}
+

@@ -13,6 +13,7 @@ import com.example.crypto.CipherMode
 import com.example.crypto.CryptoEngine
 import com.example.crypto.KdfType
 import com.example.crypto.SecureMemory
+import com.example.ui.components.QuickSendHelper
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -56,6 +57,7 @@ class QuickClipboardActionActivity : Activity() {
 
                         clipboard?.setPrimaryClip(ClipData.newPlainText("CipherVault", cipher))
                         saveLastOutput(this, "Encrypted", cipher)
+                        saveLastInput(this, clipText)
                         QuickCryptoWidgetProvider.updateAllWidgets(this, "🔐 Encrypted ${clipText.length} chars (${getTimestamp()})")
                         Toast.makeText(this, "🔐 Encrypted & copied to clipboard! (AES-256)", Toast.LENGTH_SHORT).show()
                     } catch (e: Exception) {
@@ -89,6 +91,7 @@ class QuickClipboardActionActivity : Activity() {
                     if (decrypted != null) {
                         clipboard?.setPrimaryClip(ClipData.newPlainText("Decrypted", decrypted))
                         saveLastOutput(this, "Decrypted", decrypted)
+                        saveLastInput(this, clipText)
                         QuickCryptoWidgetProvider.updateAllWidgets(this, "🔓 Decrypted: ${decrypted.take(25)}... (${getTimestamp()})")
                         Toast.makeText(this, "🔓 Decrypted & copied to clipboard!", Toast.LENGTH_SHORT).show()
                     } else {
@@ -108,11 +111,47 @@ class QuickClipboardActionActivity : Activity() {
             ACTION_COPY_LAST_OUTPUT -> {
                 val prefs = getPrefs(this)
                 val lastOutput = prefs.getString(KEY_LAST_OUTPUT, "") ?: ""
-                if (lastOutput.isNotBlank()) {
-                    clipboard?.setPrimaryClip(ClipData.newPlainText("CipherVault Output", lastOutput))
-                    Toast.makeText(this, "Copied last widget output to clipboard!", Toast.LENGTH_SHORT).show()
+                val textToCopy = if (lastOutput.isNotBlank()) lastOutput else clipText
+                if (textToCopy.isNotBlank()) {
+                    clipboard?.setPrimaryClip(ClipData.newPlainText("CipherVault Output", textToCopy))
+                    Toast.makeText(this, "Copied encrypted text to clipboard!", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(this, "No output to copy yet.", Toast.LENGTH_SHORT).show()
+                }
+            }
+
+            ACTION_SEND_VIA_APP -> {
+                val target = intent.getStringExtra(EXTRA_TARGET_APP) ?: "copy"
+                val prefs = getPrefs(this)
+                val lastOutput = prefs.getString(KEY_LAST_OUTPUT, "") ?: ""
+                val payload = if (lastOutput.isNotBlank()) lastOutput else clipText
+                if (payload.isBlank()) {
+                    Toast.makeText(this, "No cipher payload to send yet.", Toast.LENGTH_SHORT).show()
+                } else {
+                    when (target) {
+                        "copy" -> QuickSendHelper.copyText(this, payload)
+                        "sms" -> QuickSendHelper.sendSms(this, payload)
+                        "email" -> QuickSendHelper.sendEmail(this, payload)
+                        "whatsapp" -> QuickSendHelper.sendViaApp(this, payload, "com.whatsapp", "WhatsApp")
+                        "telegram" -> QuickSendHelper.sendViaApp(this, payload, "org.telegram.messenger", "Telegram")
+                        "signal" -> QuickSendHelper.sendViaApp(this, payload, "org.thoughtcrime.securesms", "Signal")
+                        "messenger" -> QuickSendHelper.sendViaApp(this, payload, "com.facebook.orca", "Messenger")
+                        "snapchat" -> QuickSendHelper.sendViaApp(this, payload, "com.snapchat.android", "Snapchat")
+                        else -> QuickSendHelper.copyText(this, payload)
+                    }
+                }
+            }
+
+            ACTION_LOAD_INPUT -> {
+                val prefs = getPrefs(this)
+                val lastOutput = prefs.getString(KEY_LAST_OUTPUT, "") ?: ""
+                if (lastOutput.isNotBlank()) {
+                    clipboard?.setPrimaryClip(ClipData.newPlainText("CipherVault", lastOutput))
+                    saveLastInput(this, lastOutput)
+                    QuickCryptoWidgetProvider.updateAllWidgets(this, "Loaded into input (${lastOutput.length} chars)")
+                    Toast.makeText(this, "Cipher loaded into input!", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "No output to load.", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -139,8 +178,12 @@ class QuickClipboardActionActivity : Activity() {
         const val ACTION_DECRYPT_CLIPBOARD = "com.example.ciphervault.action.ACTION_DECRYPT_CLIPBOARD"
         const val ACTION_WIPE_CLIPBOARD = "com.example.ciphervault.action.ACTION_WIPE_CLIPBOARD"
         const val ACTION_COPY_LAST_OUTPUT = "com.example.ciphervault.action.ACTION_COPY_LAST_OUTPUT"
+        const val ACTION_SEND_VIA_APP = "com.example.ciphervault.action.ACTION_SEND_VIA_APP"
+        const val ACTION_LOAD_INPUT = "com.example.ciphervault.action.ACTION_LOAD_INPUT"
+        const val EXTRA_TARGET_APP = "extra_target_app"
 
         private const val PREFS_NAME = "ciphervault_widget_prefs"
+        const val KEY_LAST_INPUT = "key_last_input"
         const val KEY_LAST_OUTPUT = "key_last_output"
         const val KEY_LAST_MODE = "key_last_mode"
         const val KEY_WIDGET_PASS = "key_widget_passphrase"
@@ -153,6 +196,12 @@ class QuickClipboardActionActivity : Activity() {
             getPrefs(context).edit()
                 .putString(KEY_LAST_MODE, mode)
                 .putString(KEY_LAST_OUTPUT, output)
+                .apply()
+        }
+
+        fun saveLastInput(context: Context, input: String) {
+            getPrefs(context).edit()
+                .putString(KEY_LAST_INPUT, input)
                 .apply()
         }
 

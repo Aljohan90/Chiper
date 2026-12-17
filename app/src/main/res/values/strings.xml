@@ -28,8 +28,10 @@
     <string name="vault_storage_browse">Browse Files</string>
     <string name="vault_storage_empty_files">No encrypted files (.cvault, .cvfile, .asc, .txt) found in this folder yet. Tap Export Vault to back up your encrypted items here.</string>
     <string name="vault_storage_tap_to_import">Tap a .cvault backup to import into Vault, a .cvfile to decrypt, or a cipher file to load in Decrypt:</string>
-    <string name="widget_quick_crypto_name">CipherVault Quick Crypto</string>
-    <string name="widget_quick_crypto_description">Instant military-grade text and clipboard encryption, decryption, and memory zeroization from your home screen.</string>
+    <string name="widget_quick_crypto_name">CipherVault Full Suite (Alternative A)</string>
+    <string name="widget_quick_crypto_description">Full-sized interactive military encryption and decryption suite on your home screen.</string>
+    <string name="widget_popup_1x1_name">CipherVault 1x1 Popup (Alternative B)</string>
+    <string name="widget_popup_1x1_description">Compact 1x1 popup app icon. Tap to open the full quick encrypt and decrypt layout.</string>
     <string name="widget_btn_encrypt">Encrypt</string>
     <string name="widget_btn_decrypt">Decrypt</string>
     <string name="widget_btn_quick_cipher">Quick Dialog</string>

@@ -233,6 +233,19 @@ fun DecryptScreen(
                             unfocusedBorderColor = MaterialTheme.colorScheme.outline
                         )
                     )
+
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = onDecrypt,
+                        enabled = !state.isProcessing && state.payloadInput.isNotBlank() && state.passphrase.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("decrypt_button_under_input"),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Emerald500, contentColor = Color.Black)
+                    ) {
+                        Icon(Icons.Default.LockOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Decrypt Now", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
 

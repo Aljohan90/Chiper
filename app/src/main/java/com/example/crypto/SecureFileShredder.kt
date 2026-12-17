@@ -8,6 +8,9 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Multi-pass file sector sanitization algorithms.
@@ -70,6 +73,20 @@ data class ShredProgress(
     val totalPasses: Int,
     val passLabel: String,
     val fraction: Float
+)
+
+enum class ShredLogLevel {
+    INFO,
+    PASS,
+    VERIFY,
+    SUCCESS,
+    WARNING
+}
+
+data class ShredLogEntry(
+    val timestamp: String,
+    val message: String,
+    val level: ShredLogLevel = ShredLogLevel.INFO
 )
 
 data class ShredFileResult(
@@ -191,6 +208,11 @@ object SecureFileShredder {
         )
     }
 
+    fun createLogEntry(message: String, level: ShredLogLevel = ShredLogLevel.INFO): ShredLogEntry {
+        val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        return ShredLogEntry(timestamp = ts, message = message, level = level)
+    }
+
     /**
      * Multi-pass overwrite + verification + filename scramble + deletion for a SAF or media URI.
      */
@@ -200,6 +222,7 @@ object SecureFileShredder {
         standard: ShredStandard,
         scrambleFileName: Boolean = true,
         verifyFinalPass: Boolean = true,
+        onStatusLog: (ShredLogEntry) -> Unit = {},
         onPassProgress: (currentPass: Int, totalPasses: Int, passLabel: String) -> Unit = { _, _, _ -> }
     ): Result<ShredFileResult> = runCatching {
         if (target.uri.scheme == "file" && !target.uri.path.isNullOrBlank()) {
@@ -209,6 +232,7 @@ object SecureFileShredder {
                 scrambleFileName = scrambleFileName,
                 verifyFinalPass = verifyFinalPass,
                 deleteAfter = true,
+                onStatusLog = onStatusLog,
                 onPassProgress = onPassProgress
             ).getOrThrow()
         }
@@ -231,15 +255,34 @@ object SecureFileShredder {
                     val wipeLen = maxOf(actualSize, MIN_OVERWRITE_BYTES)
                     var finalSampleDigest: ByteArray? = null
 
+                    onStatusLog(
+                        createLogEntry(
+                            "Target ${target.displayName}: ${MetadataEngine.formatBytes(wipeLen)} aligned for $totalPasses passes (r/w fd)",
+                            ShredLogLevel.INFO
+                        )
+                    )
+
                     val channel = FileOutputStream(pfd.fileDescriptor).channel
                     schedule.forEachIndexed { idx, pattern ->
                         onPassProgress(idx + 1, totalPasses, pattern.passLabel())
+                        onStatusLog(
+                            createLogEntry(
+                                "Pass ${idx + 1}/$totalPasses: Writing ${pattern.passLabel()}...",
+                                ShredLogLevel.PASS
+                            )
+                        )
                         val isLast = idx == totalPasses - 1
                         val md = if (isLast && verifyFinalPass) java.security.MessageDigest.getInstance("SHA-256") else null
 
                         channel.position(0L)
                         writePatternToChannel(channel, wipeLen, pattern, buffer, md)
                         pfd.fileDescriptor.sync()
+                        onStatusLog(
+                            createLogEntry(
+                                "Pass ${idx + 1}/$totalPasses flushed via fsync()",
+                                ShredLogLevel.INFO
+                            )
+                        )
 
                         if (md != null) {
                             finalSampleDigest = md.digest()
@@ -247,19 +290,39 @@ object SecureFileShredder {
                     }
 
                     if (verifyFinalPass && finalSampleDigest != null) {
+                        onStatusLog(createLogEntry("Verifying final pass with SHA-256 read-back...", ShredLogLevel.VERIFY))
                         verified = verifyFinalPassBytes(resolver, activeUri, wipeLen, finalSampleDigest!!)
+                        onStatusLog(
+                            createLogEntry(
+                                if (verified) "SHA-256 sector verification PASSED" else "SHA-256 read-back did not match",
+                                if (verified) ShredLogLevel.SUCCESS else ShredLogLevel.WARNING
+                            )
+                        )
                     }
                     runCatching {
                         channel.truncate(0L)
                         channel.force(true)
+                        onStatusLog(createLogEntry("Truncated file extent to 0 bytes", ShredLogLevel.INFO))
                     }
                 }
             } else {
                 // Fallback for providers that only support write streams ("wt" / "w")
                 val wipeLen = maxOf(actualSize, MIN_OVERWRITE_BYTES)
                 var finalSampleDigest: ByteArray? = null
+                onStatusLog(
+                    createLogEntry(
+                        "Target ${target.displayName}: ${MetadataEngine.formatBytes(wipeLen)} via provider write stream ($totalPasses passes)",
+                        ShredLogLevel.INFO
+                    )
+                )
                 schedule.forEachIndexed { idx, pattern ->
                     onPassProgress(idx + 1, totalPasses, pattern.passLabel())
+                    onStatusLog(
+                        createLogEntry(
+                            "Pass ${idx + 1}/$totalPasses: Writing ${pattern.passLabel()}...",
+                            ShredLogLevel.PASS
+                        )
+                    )
                     val isLast = idx == totalPasses - 1
                     val md = if (isLast && verifyFinalPass) java.security.MessageDigest.getInstance("SHA-256") else null
 
@@ -284,7 +347,14 @@ object SecureFileShredder {
                     if (md != null) finalSampleDigest = md.digest()
                 }
                 if (verifyFinalPass && finalSampleDigest != null) {
+                    onStatusLog(createLogEntry("Verifying final pass with SHA-256 read-back...", ShredLogLevel.VERIFY))
                     verified = verifyFinalPassBytes(resolver, activeUri, wipeLen, finalSampleDigest!!)
+                    onStatusLog(
+                        createLogEntry(
+                            if (verified) "SHA-256 sector verification PASSED" else "SHA-256 read-back did not match",
+                            if (verified) ShredLogLevel.SUCCESS else ShredLogLevel.WARNING
+                        )
+                    )
                 }
                 note = "Overwritten via provider write stream"
             }
@@ -299,14 +369,22 @@ object SecureFileShredder {
                 if (renamedUri != null) {
                     activeUri = renamedUri
                     renamed = true
+                    onStatusLog(createLogEntry("Scrambled directory name -> $randomName", ShredLogLevel.VERIFY))
                 }
             }
 
             // Permanently delete the document
+            onStatusLog(createLogEntry("Unlinking ${target.displayName} permanently...", ShredLogLevel.INFO))
             val deleted = deleteUriSafely(context, activeUri)
             if (!deleted && note == null) {
                 note = "Sectors wiped, but storage provider prevented automatic unlink."
             }
+            onStatusLog(
+                createLogEntry(
+                    if (deleted) "Unlinked ${target.displayName} permanently" else "Sectors wiped; storage provider blocked unlink",
+                    if (deleted) ShredLogLevel.SUCCESS else ShredLogLevel.WARNING
+                )
+            )
 
             ShredFileResult(
                 originalName = target.displayName,
@@ -331,6 +409,7 @@ object SecureFileShredder {
         scrambleFileName: Boolean = true,
         verifyFinalPass: Boolean = true,
         deleteAfter: Boolean = true,
+        onStatusLog: (ShredLogEntry) -> Unit = {},
         onPassProgress: (currentPass: Int, totalPasses: Int, passLabel: String) -> Unit = { _, _, _ -> }
     ): Result<ShredFileResult> = runCatching {
         require(file.exists() && file.isFile) { "Target file does not exist: ${file.name}" }
@@ -346,11 +425,23 @@ object SecureFileShredder {
 
         try {
             var expectedFinalDigest: ByteArray? = null
+            onStatusLog(
+                createLogEntry(
+                    "Target $originalName: ${MetadataEngine.formatBytes(wipeLen)} aligned for $totalPasses passes",
+                    ShredLogLevel.INFO
+                )
+            )
 
             RandomAccessFile(activeFile, "rws").use { raf ->
                 val channel = raf.channel
                 schedule.forEachIndexed { idx, pattern ->
                     onPassProgress(idx + 1, totalPasses, pattern.passLabel())
+                    onStatusLog(
+                        createLogEntry(
+                            "Pass ${idx + 1}/$totalPasses: Writing ${pattern.passLabel()}...",
+                            ShredLogLevel.PASS
+                        )
+                    )
                     val isLast = idx == totalPasses - 1
                     val md = if (isLast && verifyFinalPass) java.security.MessageDigest.getInstance("SHA-256") else null
 
@@ -358,12 +449,19 @@ object SecureFileShredder {
                     writePatternToChannel(channel, wipeLen, pattern, buffer, md)
                     channel.force(true)
                     raf.fd.sync()
+                    onStatusLog(
+                        createLogEntry(
+                            "Pass ${idx + 1}/$totalPasses synced to disk (fsync)",
+                            ShredLogLevel.INFO
+                        )
+                    )
 
                     if (md != null) expectedFinalDigest = md.digest()
                 }
             }
 
             if (verifyFinalPass && expectedFinalDigest != null) {
+                onStatusLog(createLogEntry("Verifying final pass with SHA-256 read-back...", ShredLogLevel.VERIFY))
                 val readDigest = java.security.MessageDigest.getInstance("SHA-256")
                 activeFile.inputStream().use { input ->
                     val verifyBuf = ByteArray(SECTOR_BUFFER_SIZE)
@@ -377,6 +475,12 @@ object SecureFileShredder {
                     SecureMemory.zeroize(verifyBuf)
                     verified = left == 0L && readDigest.digest().contentEquals(expectedFinalDigest)
                 }
+                onStatusLog(
+                    createLogEntry(
+                        if (verified) "SHA-256 sector verification PASSED" else "SHA-256 verification FAILED",
+                        if (verified) ShredLogLevel.SUCCESS else ShredLogLevel.WARNING
+                    )
+                )
             }
 
             if (scrambleFileName && deleteAfter) {
@@ -388,10 +492,12 @@ object SecureFileShredder {
                 }
                 val parent = activeFile.parentFile
                 if (parent != null) {
-                    val renamedFile = File(parent, generateObfuscatedName())
+                    val obfuscated = generateObfuscatedName()
+                    val renamedFile = File(parent, obfuscated)
                     if (activeFile.renameTo(renamedFile)) {
                         activeFile = renamedFile
                         renamed = true
+                        onStatusLog(createLogEntry("Scrambled filename -> $obfuscated", ShredLogLevel.VERIFY))
                     }
                 }
             } else if (deleteAfter) {
@@ -404,6 +510,14 @@ object SecureFileShredder {
             }
 
             val deleted = if (deleteAfter) activeFile.delete() else false
+            if (deleteAfter) {
+                onStatusLog(
+                    createLogEntry(
+                        if (deleted) "Unlinked $originalName permanently" else "Failed to unlink $originalName",
+                        if (deleted) ShredLogLevel.SUCCESS else ShredLogLevel.WARNING
+                    )
+                )
+            }
 
             ShredFileResult(
                 originalName = originalName,

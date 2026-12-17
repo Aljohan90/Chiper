@@ -11,8 +11,8 @@ import com.example.QuickCipherActivity
 import com.example.R
 
 /**
- * Dedicated Home Screen Widget Provider that allows users to encrypt and decrypt text
- * directly from the Android homepage without opening the full app.
+ * Dedicated Home Screen Full Widget Provider that allows users to encrypt and decrypt text,
+ * inspect ciphertext output, and trigger instant app quick sends directly from the Android homepage.
  */
 class QuickCryptoWidgetProvider : AppWidgetProvider() {
 
@@ -31,6 +31,19 @@ class QuickCryptoWidgetProvider : AppWidgetProvider() {
         if (intent.action == ACTION_UPDATE_STATUS) {
             val status = intent.getStringExtra(EXTRA_STATUS_MESSAGE)
             updateAllWidgets(context, status)
+        } else if (intent.action == ACTION_TOGGLE_COLLAPSE) {
+            val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+            if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                val prefs = QuickClipboardActionActivity.getPrefs(context)
+                val key = "$PREF_KEY_COLLAPSED_PREFIX$widgetId"
+                val current = prefs.getBoolean(key, false)
+                prefs.edit().putBoolean(key, !current).apply()
+
+                val appWidgetManager = AppWidgetManager.getInstance(context)
+                if (appWidgetManager != null) {
+                    updateAppWidget(context, appWidgetManager, widgetId)
+                }
+            }
         }
     }
 
@@ -42,7 +55,9 @@ class QuickCryptoWidgetProvider : AppWidgetProvider() {
         const val ACTION_DECRYPT_CLIPBOARD = "com.example.ciphervault.widget.ACTION_DECRYPT_CLIPBOARD"
         const val ACTION_WIPE_CLIPBOARD = "com.example.ciphervault.widget.ACTION_WIPE_CLIPBOARD"
         const val ACTION_UPDATE_STATUS = "com.example.ciphervault.widget.ACTION_UPDATE_STATUS"
+        const val ACTION_TOGGLE_COLLAPSE = "com.example.ciphervault.widget.ACTION_TOGGLE_COLLAPSE"
         const val EXTRA_STATUS_MESSAGE = "extra_status_message"
+        const val PREF_KEY_COLLAPSED_PREFIX = "pref_widget_collapsed_"
 
         fun updateAppWidget(
             context: Context,
@@ -52,9 +67,33 @@ class QuickCryptoWidgetProvider : AppWidgetProvider() {
         ) {
             val views = RemoteViews(context.packageName, R.layout.widget_quick_crypto)
 
-            // 1. Direct Zero-Window Actions from Android Homepage (via QuickClipboardActionActivity)
+            val prefs = QuickClipboardActionActivity.getPrefs(context)
+            val isCollapsed = prefs.getBoolean("$PREF_KEY_COLLAPSED_PREFIX$appWidgetId", false)
 
-            // One-Tap Encrypt Clipboard -> Encrypts in background and updates widget immediately without opening any app
+            if (isCollapsed) {
+                views.setViewVisibility(R.id.layout_widget_collapsed, android.view.View.VISIBLE)
+                views.setViewVisibility(R.id.layout_widget_expanded, android.view.View.GONE)
+            } else {
+                views.setViewVisibility(R.id.layout_widget_collapsed, android.view.View.GONE)
+                views.setViewVisibility(R.id.layout_widget_expanded, android.view.View.VISIBLE)
+            }
+
+            // Drop down / collapse toggle broadcast intent
+            val toggleIntent = Intent(context, QuickCryptoWidgetProvider::class.java).apply {
+                action = ACTION_TOGGLE_COLLAPSE
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            }
+            val togglePending = PendingIntent.getBroadcast(
+                context,
+                300 + appWidgetId,
+                toggleIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.btn_widget_dropdown_toggle, togglePending)
+            views.setOnClickPendingIntent(R.id.btn_widget_collapsed_1x1, togglePending)
+            views.setOnClickPendingIntent(R.id.btn_widget_expand_from_1x1, togglePending)
+
+            // 1. One-Tap Encrypt Now button -> Encrypts in background and updates widget
             val bgEncryptIntent = Intent(context, QuickClipboardActionActivity::class.java).apply {
                 action = QuickClipboardActionActivity.ACTION_ENCRYPT_CLIPBOARD
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -66,9 +105,10 @@ class QuickCryptoWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             views.setOnClickPendingIntent(R.id.btn_widget_clip_encrypt, bgEncryptPending)
+            views.setOnClickPendingIntent(R.id.btn_widget_encrypt, bgEncryptPending)
             views.setOnClickPendingIntent(R.id.btn_widget_paste_encrypt, bgEncryptPending)
 
-            // One-Tap Decrypt Clipboard -> Decrypts in background and updates widget immediately without opening any app
+            // 2. One-Tap Decrypt Now button -> Decrypts in background and updates widget
             val bgDecryptIntent = Intent(context, QuickClipboardActionActivity::class.java).apply {
                 action = QuickClipboardActionActivity.ACTION_DECRYPT_CLIPBOARD
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -80,9 +120,10 @@ class QuickCryptoWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             views.setOnClickPendingIntent(R.id.btn_widget_clip_decrypt, bgDecryptPending)
+            views.setOnClickPendingIntent(R.id.btn_widget_decrypt, bgDecryptPending)
             views.setOnClickPendingIntent(R.id.btn_widget_paste_decrypt, bgDecryptPending)
 
-            // One-Tap Wipe Clipboard -> Zeroizes clipboard and updates widget without opening any app
+            // 3. One-Tap Wipe Clipboard
             val bgWipeIntent = Intent(context, QuickClipboardActionActivity::class.java).apply {
                 action = QuickClipboardActionActivity.ACTION_WIPE_CLIPBOARD
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -96,63 +137,106 @@ class QuickCryptoWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.btn_widget_clip_wipe, bgWipePending)
             views.setOnClickPendingIntent(R.id.btn_widget_close_or_vault, bgWipePending)
 
-            // 2. Floating Mini-Window Actions (Overlays desktop without opening full app)
-
-            // Encrypt Mode Floating Dialog
-            val floatingEncryptIntent = Intent(context, QuickCipherActivity::class.java).apply {
-                action = ACTION_ENCRYPT
+            // 4. One-Tap Copy Encrypted Text button
+            val copyOutputIntent = Intent(context, QuickClipboardActionActivity::class.java).apply {
+                action = QuickClipboardActionActivity.ACTION_COPY_LAST_OUTPUT
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             }
-            val floatingEncryptPending = PendingIntent.getActivity(
+            val copyOutputPending = PendingIntent.getActivity(
                 context,
                 204,
-                floatingEncryptIntent,
+                copyOutputIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            views.setOnClickPendingIntent(R.id.btn_widget_encrypt, floatingEncryptPending)
-            views.setOnClickPendingIntent(R.id.btn_tab_encrypt, floatingEncryptPending)
-            views.setOnClickPendingIntent(R.id.btn_widget_dice, floatingEncryptPending)
+            views.setOnClickPendingIntent(R.id.btn_widget_copy_encrypted, copyOutputPending)
+            views.setOnClickPendingIntent(R.id.btn_widget_send_copy, copyOutputPending)
 
-            // Decrypt Mode Floating Dialog
-            val floatingDecryptIntent = Intent(context, QuickCipherActivity::class.java).apply {
-                action = ACTION_DECRYPT
+            // 5. One-Tap Load into Input
+            val loadInputIntent = Intent(context, QuickClipboardActionActivity::class.java).apply {
+                action = QuickClipboardActionActivity.ACTION_LOAD_INPUT
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             }
-            val floatingDecryptPending = PendingIntent.getActivity(
+            val loadInputPending = PendingIntent.getActivity(
                 context,
                 205,
-                floatingDecryptIntent,
+                loadInputIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            views.setOnClickPendingIntent(R.id.btn_widget_decrypt, floatingDecryptPending)
-            views.setOnClickPendingIntent(R.id.btn_tab_decrypt, floatingDecryptPending)
+            views.setOnClickPendingIntent(R.id.btn_widget_load_into_input, loadInputPending)
 
-            // Floating Mini Window / Tab Dialog
-            val quickDialogIntent = Intent(context, QuickCipherActivity::class.java).apply {
+            // 6. Quick Send App Intents
+            val apps = listOf(
+                R.id.btn_widget_send_sms to "sms",
+                R.id.btn_widget_send_whatsapp to "whatsapp",
+                R.id.btn_widget_send_telegram to "telegram",
+                R.id.btn_widget_send_signal to "signal",
+                R.id.btn_widget_send_messenger to "messenger",
+                R.id.btn_widget_send_email to "email",
+                R.id.btn_widget_send_snapchat to "snapchat"
+            )
+            apps.forEachIndexed { index, (viewId, appKey) ->
+                val sendIntent = Intent(context, QuickClipboardActionActivity::class.java).apply {
+                    action = QuickClipboardActionActivity.ACTION_SEND_VIA_APP
+                    putExtra(QuickClipboardActionActivity.EXTRA_TARGET_APP, appKey)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                }
+                val pending = PendingIntent.getActivity(
+                    context,
+                    220 + index,
+                    sendIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                views.setOnClickPendingIntent(viewId, pending)
+            }
+
+            // 7. Interactive Dialog Popups (Opens full two-card layout dialog)
+            val popupDialogIntent = Intent(context, QuickCipherActivity::class.java).apply {
                 action = ACTION_QUICK_DIALOG
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             }
-            val quickDialogPending = PendingIntent.getActivity(
+            val popupDialogPending = PendingIntent.getActivity(
                 context,
-                206,
-                quickDialogIntent,
+                210,
+                popupDialogIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            views.setOnClickPendingIntent(R.id.btn_widget_quick_dialog, quickDialogPending)
-            views.setOnClickPendingIntent(R.id.widget_header, quickDialogPending)
-            views.setOnClickPendingIntent(R.id.btn_tab_clipboard, quickDialogPending)
+            views.setOnClickPendingIntent(R.id.btn_widget_quick_dialog, popupDialogPending)
+            views.setOnClickPendingIntent(R.id.widget_header, popupDialogPending)
+            views.setOnClickPendingIntent(R.id.btn_widget_scan_qr, popupDialogPending)
+            views.setOnClickPendingIntent(R.id.widget_input_box, popupDialogPending)
+            views.setOnClickPendingIntent(R.id.widget_passphrase_box, popupDialogPending)
+            views.setOnClickPendingIntent(R.id.btn_widget_mode_aes, popupDialogPending)
+            views.setOnClickPendingIntent(R.id.btn_widget_mode_snowden, popupDialogPending)
+            views.setOnClickPendingIntent(R.id.btn_widget_dice, popupDialogPending)
+            views.setOnClickPendingIntent(R.id.btn_widget_eye, popupDialogPending)
+            views.setOnClickPendingIntent(R.id.widget_output_box, popupDialogPending)
+            views.setOnClickPendingIntent(R.id.btn_tab_encrypt, popupDialogPending)
+            views.setOnClickPendingIntent(R.id.btn_tab_decrypt, popupDialogPending)
+            views.setOnClickPendingIntent(R.id.btn_tab_clipboard, popupDialogPending)
 
-            // 3. Update Widget Display Text from Shared Preferences or Status
-            val prefs = QuickClipboardActionActivity.getPrefs(context)
+            // 8. Update Widget Display Text from Shared Preferences or Status
             val lastOutput = prefs.getString(QuickClipboardActionActivity.KEY_LAST_OUTPUT, "") ?: ""
+            val lastInput = prefs.getString(QuickClipboardActionActivity.KEY_LAST_INPUT, "") ?: ""
             val lastMode = prefs.getString(QuickClipboardActionActivity.KEY_LAST_MODE, "") ?: ""
+
+            val displayInput = if (lastInput.isNotBlank()) lastInput else "awd"
+            views.setTextViewText(R.id.widget_shared_input_text, displayInput)
+
+            val displayOutput = if (lastOutput.isNotBlank()) {
+                lastOutput
+            } else {
+                "CV2:GCM:ARGON2ID:KF0:0:$2ot5hAnrewA/\nbd8bBH4sA==:mcsKl4vV+68dDoKQ:gCQ0g94f9n90T2EnXvu\nv1jGj/A=="
+            }
+            views.setTextViewText(R.id.widget_cipher_output_text, displayOutput)
+
+            val charCount = if (lastOutput.isNotBlank()) lastOutput.length else 93
+            views.setTextViewText(R.id.widget_cipher_title, "ENCRYPTED CIPHER OUTPUT ($charCount chars)")
 
             val displayStatus = when {
                 !statusMessage.isNullOrBlank() -> statusMessage
-                lastOutput.isNotBlank() -> "$lastMode: ${lastOutput.take(35)}..."
+                lastOutput.isNotBlank() -> "$lastMode: ${lastOutput.take(30)}..."
                 else -> context.getString(R.string.widget_prompt_ready)
             }
-
             views.setTextViewText(R.id.widget_status_text, displayStatus)
 
             try {

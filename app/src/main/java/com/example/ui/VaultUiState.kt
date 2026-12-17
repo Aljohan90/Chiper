@@ -11,6 +11,7 @@ import com.example.crypto.MetadataScrubResult
 import com.example.crypto.PassphraseGenerator
 import com.example.crypto.PasswordStrength
 import com.example.crypto.ShredBatchResult
+import com.example.crypto.ShredLogEntry
 import com.example.crypto.ShredProgress
 import com.example.crypto.ShredStandard
 import com.example.crypto.ShredTarget
@@ -19,12 +20,18 @@ import com.example.data.StorageLocationEntity
 
 enum class VaultTab {
     ENCRYPT,
-    DECRYPT,
     VAULT,
+    STEGO,
     NOTEPAD,
     KEYGEN,
     TOOLKIT
 }
+
+enum class CipherSubTab(val label: String) {
+    ENCRYPT("Encrypt"),
+    DECRYPT("Decrypt")
+}
+
 
 enum class VaultFilter(val label: String) {
     ALL("All"),
@@ -35,17 +42,10 @@ enum class VaultFilter(val label: String) {
 }
 
 enum class ToolkitSubTab(val title: String) {
-    FILES("File Crypto"),
+    FILES("File/Folder Crypto"),
     SHREDDER("File Shredder"),
-    CAMERA_AUDIO("Cam & Voice"),
-    METADATA_SCAN("Meta Scanner"),
-    METADATA_SCRAPE("Meta Scraper"),
-    STEGO("Steganography"),
-    ASYMMETRIC("PQC & X25519"),
-    SIGNER("Ed25519 Sign"),
-    P2P("Offline P2P"),
-    SHAMIR("Split Key"),
-    BREACH("Breach Lab")
+    METADATA("Metadata Scanner & Scraper"),
+    NOTEPAD("Notepad")
 }
 
 data class EncryptUiState(
@@ -194,6 +194,7 @@ data class ShredderUiState(
     val isLoadingMountedFiles: Boolean = false,
     val isShredding: Boolean = false,
     val progress: ShredProgress? = null,
+    val statusLogs: List<ShredLogEntry> = emptyList(),
     val lastBatchResult: ShredBatchResult? = null,
     val error: String? = null
 )

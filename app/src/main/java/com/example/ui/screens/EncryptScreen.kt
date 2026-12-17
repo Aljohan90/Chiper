@@ -88,6 +88,7 @@ import com.example.crypto.SecureMemory
 import com.example.ui.EncryptUiState
 import com.example.ui.components.IncognitoCharArrayField
 import com.example.ui.components.QrDisplayDialog
+import com.example.ui.components.QuickSendActionsGrid
 import com.example.ui.theme.Amber400
 import com.example.ui.theme.Cyan400
 import com.example.ui.theme.Emerald400
@@ -286,6 +287,22 @@ fun EncryptScreen(
                             unfocusedBorderColor = MaterialTheme.colorScheme.outline
                         )
                     )
+
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = onEncrypt,
+                        enabled = !state.isProcessing && state.plaintext.isNotBlank() && state.passphrase.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("encrypt_button_under_input"),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Emerald500, contentColor = Color.Black)
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (state.mode == CipherMode.SNOWDEN_PROTOCOL) "Encrypt Now (Snowden)" else "Encrypt Now (AES-256)",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
 
@@ -662,6 +679,16 @@ fun EncryptScreen(
                             Text("Hide in PNG")
                         }
                     }
+
+                    Text(
+                        text = "QUICK SEND ENCRYPTED PAYLOAD",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    QuickSendActionsGrid(
+                        payload = payload,
+                        onStatus = onShowStatus
+                    )
 
                     if (!state.saveSuccess) {
                         OutlinedTextField(

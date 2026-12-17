@@ -4,9 +4,20 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,7 +28,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
@@ -46,12 +59,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.crypto.MetadataEngine
+import com.example.crypto.ShredLogLevel
 import com.example.crypto.ShredStandard
 import com.example.data.SafFileItem
 import com.example.data.StorageLocationEntity
@@ -377,33 +393,144 @@ fun ShredderSection(
                     )
                 }
 
-                // Live Progress Indicator
-                state.progress?.let { prog ->
+                // Animated Progress Indicator + Secure Overwrite Status Logs
+                AnimatedVisibility(visible = state.isShredding || state.progress != null || state.statusLogs.isNotEmpty()) {
+                    val pulseTransition = rememberInfiniteTransition(label = "shred_pulse")
+                    val pulseAlpha by pulseTransition.animateFloat(
+                        initialValue = 0.35f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(durationMillis = 650, easing = LinearEasing),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "shred_pulse_alpha"
+                    )
+                    val targetFraction = state.progress?.fraction?.coerceIn(0f, 1f) ?: if (state.statusLogs.isNotEmpty() && !state.isShredding) 1f else 0f
+                    val animatedFraction by animateFloatAsState(
+                        targetValue = targetFraction,
+                        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                        label = "shred_progress_fraction"
+                    )
+                    val logScrollState = rememberScrollState()
+                    LaunchedEffect(state.statusLogs.size) {
+                        logScrollState.animateScrollTo(logScrollState.maxValue)
+                    }
+
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = Slate950,
-                        border = BorderStroke(1.dp, Rose500.copy(alpha = 0.6f))
+                        border = BorderStroke(
+                            1.dp,
+                            if (state.isShredding) Rose500.copy(alpha = 0.45f + (pulseAlpha * 0.45f))
+                            else Emerald400.copy(alpha = 0.5f)
+                        ),
+                        modifier = Modifier.testTag("shred_progress_card")
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                "File ${prog.currentFileIndex}/${prog.totalFiles}: ${prog.currentFileName}",
-                                fontFamily = JetBrainsMono,
-                                fontSize = 12.sp,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                "Pass ${prog.currentPass}/${prog.totalPasses} • ${prog.passLabel}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Rose500
-                            )
+                        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (state.isShredding) Rose500.copy(alpha = pulseAlpha)
+                                                else Emerald400
+                                            )
+                                    )
+                                    Text(
+                                        text = if (state.isShredding) "SECURE OVERWRITE IN PROGRESS" else "OVERWRITE STATUS LOG",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (state.isShredding) Rose500 else Emerald400,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(
+                                    text = "${(animatedFraction * 100).toInt()}%",
+                                    fontFamily = JetBrainsMono,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (state.isShredding) Rose500 else Emerald400
+                                )
+                            }
+
+                            state.progress?.let { prog ->
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        "File ${prog.currentFileIndex}/${prog.totalFiles}: ${prog.currentFileName}",
+                                        fontFamily = JetBrainsMono,
+                                        fontSize = 12.sp,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        "Pass ${prog.currentPass}/${prog.totalPasses} • ${prog.passLabel}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Cyan400
+                                    )
+                                }
+                            }
+
                             LinearProgressIndicator(
-                                progress = { prog.fraction.coerceIn(0f, 1f) },
-                                color = Rose500,
+                                progress = { animatedFraction },
+                                color = if (state.isShredding) Rose500 else Emerald400,
                                 trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-                                modifier = Modifier.fillMaxWidth().height(6.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(4.dp))
                             )
+
+                            if (state.isShredding) {
+                                LinearProgressIndicator(
+                                    color = Cyan400.copy(alpha = 0.7f),
+                                    trackColor = Color.Transparent,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(2.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                )
+                            }
+
+                            if (state.statusLogs.isNotEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xFF060A12),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 72.dp, max = 180.dp)
+                                            .verticalScroll(logScrollState)
+                                            .padding(10.dp)
+                                            .testTag("shred_status_logs"),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        state.statusLogs.forEach { entry ->
+                                            val logColor = when (entry.level) {
+                                                ShredLogLevel.INFO -> Cyan400
+                                                ShredLogLevel.PASS -> Rose500
+                                                ShredLogLevel.VERIFY -> Amber400
+                                                ShredLogLevel.SUCCESS -> Emerald400
+                                                ShredLogLevel.WARNING -> Amber400
+                                            }
+                                            Text(
+                                                text = "[${entry.timestamp}] ${entry.message}",
+                                                fontFamily = JetBrainsMono,
+                                                fontSize = 11.sp,
+                                                lineHeight = 15.sp,
+                                                color = logColor
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

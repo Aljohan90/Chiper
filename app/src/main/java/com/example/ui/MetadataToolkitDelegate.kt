@@ -83,7 +83,7 @@ class MetadataToolkitDelegate(
         val scan = scanner.scanResult ?: return
         toolkitState.update {
             it.copy(
-                activeSubTab = ToolkitSubTab.METADATA_SCRAPE,
+                activeSubTab = ToolkitSubTab.METADATA,
                 metadataScraper = it.metadataScraper.copy(
                     selectedScrubUri = uri,
                     selectedScrubScan = scan,

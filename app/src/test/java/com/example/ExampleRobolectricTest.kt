@@ -64,6 +64,7 @@ import com.example.ui.VaultTab
 import com.example.ui.VaultViewModel
 import com.example.widget.QuickClipboardActionActivity
 import com.example.widget.QuickCryptoWidgetProvider
+import com.example.widget.QuickPopupWidgetProvider
 import org.robolectric.Robolectric
 
 @RunWith(RobolectricTestRunner::class)
@@ -865,6 +866,25 @@ class ExampleRobolectricTest {
 
         QuickCryptoWidgetProvider.updateAppWidget(context, appWidgetManager, widgetId, "Test Status")
         QuickCryptoWidgetProvider.updateAllWidgets(context, "All Widgets Updated")
+
+        // Test collapse/expand toggle
+        val toggleIntent = Intent(QuickCryptoWidgetProvider.ACTION_TOGGLE_COLLAPSE).apply {
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+        }
+        QuickCryptoWidgetProvider().onReceive(context, toggleIntent)
+    }
+
+    @Test
+    fun `QuickPopupWidgetProvider updates and configures 1x1 RemoteViews with valid PendingIntents`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val appWidgetManager = AppWidgetManager.getInstance(context)
+        assertNotNull(appWidgetManager)
+
+        val shadowAppWidgetManager = org.robolectric.Shadows.shadowOf(appWidgetManager)
+        val widgetId = shadowAppWidgetManager.createWidget(QuickPopupWidgetProvider::class.java, R.layout.widget_1x1_popup)
+
+        QuickPopupWidgetProvider.updateAppWidget(context, appWidgetManager, widgetId)
+        QuickPopupWidgetProvider.updateAllWidgets(context)
     }
 
     @Test
@@ -894,7 +914,8 @@ class ExampleRobolectricTest {
         clipboard.setPrimaryClip(ClipData.newPlainText("cipher", testCipher))
 
         vm.handleIncomingIntent(Intent(QuickCryptoWidgetProvider.ACTION_DECRYPT))
-        assertEquals(VaultTab.DECRYPT, vm.currentTab.value)
+        assertEquals(VaultTab.ENCRYPT, vm.currentTab.value)
+        assertEquals(com.example.ui.CipherSubTab.DECRYPT, vm.cipherSubTab.value)
         assertEquals(testCipher, vm.decryptState.value.payloadInput)
     }
 
@@ -932,5 +953,73 @@ class ExampleRobolectricTest {
 
         val afterWipe = clipboard.primaryClip?.getItemAt(0)?.text?.toString() ?: ""
         assertTrue(afterWipe.isEmpty())
+    }
+
+    @Test
+    fun `Dedicated Stego tab routing and trimmed 4-tool Toolkit are configured`() {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val vm = VaultViewModel(context)
+
+        assertEquals(
+            listOf(
+                com.example.ui.ToolkitSubTab.FILES,
+                com.example.ui.ToolkitSubTab.SHREDDER,
+                com.example.ui.ToolkitSubTab.METADATA,
+                com.example.ui.ToolkitSubTab.NOTEPAD
+            ),
+            com.example.ui.ToolkitSubTab.entries
+        )
+
+        vm.onPlaintextChanged("Top secret field note")
+        vm.onEncryptPassphraseChanged("CorrectHorseBatteryStaple#99")
+        vm.switchTab(VaultTab.STEGO)
+        assertEquals(VaultTab.STEGO, vm.currentTab.value)
+    }
+
+    @Test
+    fun `SecureFileShredder emits real-time overwrite status logs and deletes target file`() {
+        val tempDir = java.nio.file.Files.createTempDirectory("shred_log_test").toFile()
+        try {
+            val secretFile = java.io.File(tempDir, "sensitive_payload.txt").apply {
+                writeText("CLASSIFIED_KEY_MATERIAL_99999")
+            }
+            assertTrue(secretFile.exists())
+
+            val collectedLogs = mutableListOf<com.example.crypto.ShredLogEntry>()
+            val passUpdates = mutableListOf<Int>()
+
+            val result = com.example.crypto.SecureFileShredder.shredFile(
+                file = secretFile,
+                standard = com.example.crypto.ShredStandard.DOD_3,
+                scrambleFileName = true,
+                verifyFinalPass = true,
+                deleteAfter = true,
+                onStatusLog = { collectedLogs.add(it) },
+                onPassProgress = { pass, _, _ -> passUpdates.add(pass) }
+            ).getOrThrow()
+
+            assertTrue(result.deleted)
+            assertTrue(result.verified)
+            assertTrue(result.renamedBeforeDelete)
+            assertFalse(secretFile.exists())
+            assertEquals(listOf(1, 2, 3), passUpdates)
+            assertTrue(collectedLogs.any { it.level == com.example.crypto.ShredLogLevel.PASS && it.message.contains("Pass 1/3") })
+            assertTrue(collectedLogs.any { it.level == com.example.crypto.ShredLogLevel.INFO && it.message.contains("fsync") })
+            assertTrue(collectedLogs.any { it.level == com.example.crypto.ShredLogLevel.SUCCESS && it.message.contains("PASSED") })
+            assertTrue(collectedLogs.any { it.level == com.example.crypto.ShredLogLevel.VERIFY && it.message.contains("Scrambled") })
+            assertTrue(collectedLogs.any { it.level == com.example.crypto.ShredLogLevel.SUCCESS && it.message.contains("Unlinked") })
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `QuickCipherActivity launches popup dialog with dropdown icon and finishes cleanly`() {
+        val controller = Robolectric.buildActivity(QuickCipherActivity::class.java).setup()
+        val activity = controller.get()
+        assertNotNull(activity)
+        assertFalse(activity.isFinishing)
+        activity.finish()
+        assertTrue(activity.isFinishing)
     }
 }

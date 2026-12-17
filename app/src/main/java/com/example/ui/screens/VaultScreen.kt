@@ -74,17 +74,12 @@ import com.example.security.VaultSecurityManager
 import com.example.ui.AdvancedToolkitDelegate
 import com.example.ui.VaultFilter
 import com.example.ui.components.AddStorageLocationSheet
-import com.example.ui.components.EntropyVisualizerCard
 import com.example.ui.components.VaultLockOverlay
 import com.example.ui.theme.Amber400
 import com.example.ui.theme.Emerald400
 import com.example.ui.theme.Rose500
 
-private enum class VaultSubSection(val label: String) {
-    MESSAGES("Vault & Entropy"),
-    AUTHENTICATOR("2FA Authenticator"),
-    DEAD_MAN("Dead Man's Switch")
-}
+
 
 @Composable
 fun VaultScreen(
@@ -137,8 +132,6 @@ fun VaultScreen(
         return
     }
 
-    var activeSection by remember { mutableStateOf(VaultSubSection.MESSAGES) }
-    val totpAccounts by advancedToolkit.totpAccounts.collectAsStateWithLifecycle()
 
     var showClearConfirm by remember { mutableStateOf(false) }
     var showAddStorageSheet by remember { mutableStateOf(false) }
@@ -239,38 +232,7 @@ fun VaultScreen(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    VaultSubSection.entries.forEach { section ->
-                        FilterChip(
-                            selected = activeSection == section,
-                            onClick = { activeSection = section },
-                            label = { Text(section.label) },
-                            modifier = Modifier.testTag("vault_subsection_${section.name.lowercase()}")
-                        )
-                    }
-                }
 
-                when (activeSection) {
-                    VaultSubSection.AUTHENTICATOR -> {
-                        VaultAuthenticatorSection(
-                            accounts = totpAccounts,
-                            delegate = advancedToolkit,
-                            onCopySecret = onCopySecret,
-                            modifier = Modifier.fillMaxWidth().weight(1f)
-                        )
-                    }
-                    VaultSubSection.DEAD_MAN -> {
-                        VaultDeadManSection(
-                            config = securitySettings.deadManConfig,
-                            delegate = advancedToolkit,
-                            onCopySecret = onCopySecret,
-                            modifier = Modifier.fillMaxWidth().weight(1f)
-                        )
-                    }
-                    VaultSubSection.MESSAGES -> {
                 // Search & Filters
                 if (totalMessageCount > 0 || searchQuery.isNotEmpty()) {
                     OutlinedTextField(
@@ -311,9 +273,7 @@ fun VaultScreen(
                         contentPadding = PaddingValues(bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        item(key = "entropy_visualizer_empty") {
-                            EntropyVisualizerCard(initiallyExpanded = true)
-                        }
+
                         item(key = "empty_vault_state") {
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
@@ -361,9 +321,7 @@ fun VaultScreen(
                         contentPadding = PaddingValues(bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        item(key = "entropy_visualizer_active") {
-                            EntropyVisualizerCard(initiallyExpanded = false)
-                        }
+
                         if (storageLocations.isNotEmpty()) {
                             item(key = "storage_header") {
                                 Text(stringResource(R.string.vault_connected_storage_header), style = MaterialTheme.typography.labelSmall, color = Emerald400, letterSpacing = 1.sp)
@@ -419,8 +377,6 @@ fun VaultScreen(
                             }
                         }
                     }
-                }
-                }
                 }
             }
 

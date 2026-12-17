@@ -357,9 +357,16 @@ object EntropyAnalyzer {
             min(rawKeyspaceBits, blended)
         }
 
-        val effectiveBits = max(0.0, structuralFloor - penalty).let { bits ->
-            // Very repetitive strings like "aaaaaaa" shouldn't stay high
-            if (freq.size == 1 && length > 1) min(bits, 4.0) else bits
+        val effectiveBits = if (isDiceware) {
+            val duplicatePenalty = if (distinctWords.size < words.size) {
+                (words.size - distinctWords.size) * bitsPerWord
+            } else 0.0
+            max(0.0, rawKeyspaceBits - duplicatePenalty)
+        } else {
+            max(0.0, structuralFloor - penalty).let { bits ->
+                // Very repetitive strings like "aaaaaaa" shouldn't stay high
+                if (freq.size == 1 && length > 1) min(bits, 4.0) else bits
+            }
         }
 
         val classification = when {

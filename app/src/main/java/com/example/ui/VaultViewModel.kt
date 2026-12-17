@@ -19,6 +19,8 @@ import com.example.crypto.SecureMemory
 import com.example.crypto.ShamirSecretSharing
 import com.example.crypto.ShredBatchResult
 import com.example.crypto.ShredFileResult
+import com.example.crypto.ShredLogEntry
+import com.example.crypto.ShredLogLevel
 import com.example.crypto.ShredProgress
 import com.example.crypto.ShredStandard
 import com.example.crypto.ShredTarget
@@ -124,6 +126,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _currentTab = MutableStateFlow(VaultTab.ENCRYPT)
     val currentTab: StateFlow<VaultTab> = _currentTab.asStateFlow()
+
+    private val _cipherSubTab = MutableStateFlow(CipherSubTab.ENCRYPT)
+    val cipherSubTab: StateFlow<CipherSubTab> = _cipherSubTab.asStateFlow()
+
+    fun switchCipherSubTab(subTab: CipherSubTab) {
+        _cipherSubTab.value = subTab
+    }
 
     private val _encryptState = MutableStateFlow(EncryptUiState())
     val encryptState: StateFlow<EncryptUiState> = _encryptState.asStateFlow()
@@ -752,7 +761,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadPayloadIntoDecrypt(payload: String) {
         onPayloadInputChanged(payload)
-        _currentTab.value = VaultTab.DECRYPT
+        onPlaintextChanged(payload)
+        _cipherSubTab.value = CipherSubTab.DECRYPT
+        _currentTab.value = VaultTab.ENCRYPT
     }
 
     // --- SHARE-SHEET / FILE VIEW INTENT HANDLER ---
@@ -764,10 +775,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
         if (action == com.example.widget.QuickCryptoWidgetProvider.ACTION_ENCRYPT) {
             _currentTab.value = VaultTab.ENCRYPT
+            _cipherSubTab.value = CipherSubTab.ENCRYPT
             return
         }
         if (action == com.example.widget.QuickCryptoWidgetProvider.ACTION_DECRYPT) {
-            _currentTab.value = VaultTab.DECRYPT
+            _currentTab.value = VaultTab.ENCRYPT
+            _cipherSubTab.value = CipherSubTab.DECRYPT
             val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
             val clipText = clipboard?.primaryClip?.getItemAt(0)?.text?.toString()?.trim()
             if (!clipText.isNullOrBlank() && (clipText.startsWith("CV2:") || clipText.contains("CIPHERVAULT"))) {
@@ -834,18 +847,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private fun routeIncomingTextOrFile(text: String) {
         val looksEncrypted = text.startsWith("CV1:") ||
             text.startsWith("CV2:") ||
-            text.contains("BEGIN PRIVACY VAULT SECURE PAYLOAD") ||
-            text.contains("BEGIN CIPHERVAULT X25519 MESSAGE")
-        if (text.contains("BEGIN CIPHERVAULT X25519 MESSAGE")) {
-            _toolkitState.update {
-                it.copy(
-                    activeSubTab = ToolkitSubTab.ASYMMETRIC,
-                    asymmetric = it.asymmetric.copy(decryptInput = text)
-                )
-            }
-            _currentTab.value = VaultTab.TOOLKIT
-            _vaultStatusMessage.value = "Loaded X25519 message from share sheet."
-        } else if (looksEncrypted) {
+            text.contains("BEGIN PRIVACY VAULT SECURE PAYLOAD")
+        if (looksEncrypted) {
             loadPayloadIntoDecrypt(text)
             _vaultStatusMessage.value = "Detected encrypted payload in Decrypt."
         } else {
@@ -1270,6 +1273,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     shredder = st.shredder.copy(
                         targets = existing.values.toList(),
                         error = null,
+                        statusLogs = emptyList(),
                         lastBatchResult = null
                     )
                 )
@@ -1291,7 +1295,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun clearShredQueue() {
         _toolkitState.update { st ->
             if (st.shredder.isShredding) st else st.copy(
-                shredder = st.shredder.copy(targets = emptyList(), lastBatchResult = null, error = null)
+                shredder = st.shredder.copy(targets = emptyList(), statusLogs = emptyList(), lastBatchResult = null, error = null)
             )
         }
     }
@@ -1391,6 +1395,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     isShredding = true,
                     lastBatchResult = null,
                     error = null,
+                    statusLogs = listOf(
+                        SecureFileShredder.createLogEntry(
+                            "Initialized ${standard.title} for ${targets.size} queued file(s)",
+                            ShredLogLevel.INFO
+                        )
+                    ),
                     progress = ShredProgress(
                         currentFileIndex = 1,
                         totalFiles = targets.size,
@@ -1402,6 +1412,16 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 )
             )
+        }
+
+        fun appendShredLog(entry: ShredLogEntry) {
+            _toolkitState.update { st ->
+                st.copy(
+                    shredder = st.shredder.copy(
+                        statusLogs = (st.shredder.statusLogs + entry).takeLast(120)
+                    )
+                )
+            }
         }
 
         viewModelScope.launch {
@@ -1417,7 +1437,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                         target = target,
                         standard = standard,
                         scrambleFileName = scramble,
-                        verifyFinalPass = verify
+                        verifyFinalPass = verify,
+                        onStatusLog = { entry -> appendShredLog(entry) }
                     ) { pass, totalPasses, passLabel ->
                         val completedSteps = (fileIdx * totalPasses) + pass
                         val fraction = completedSteps.toFloat() / totalSteps.toFloat()
@@ -1444,7 +1465,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                             survivingTargets.add(target)
                         }
                     }.onFailure { err ->
-                        lastErr = err.localizedMessage ?: "Failed to shred ${target.displayName}."
+                        val errMsg = err.localizedMessage ?: "Failed to shred ${target.displayName}."
+                        lastErr = errMsg
+                        appendShredLog(SecureFileShredder.createLogEntry("Error on ${target.displayName}: $errMsg", ShredLogLevel.WARNING))
                         survivingTargets.add(target)
                     }
                 }
@@ -1461,6 +1484,18 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 )
             } else null
 
+            val completionLog = if (allDeleted) {
+                SecureFileShredder.createLogEntry(
+                    "Sanitization complete: ${fileResults.size} file(s) permanently destroyed",
+                    ShredLogLevel.SUCCESS
+                )
+            } else {
+                SecureFileShredder.createLogEntry(
+                    "Batch finished: ${fileResults.count { it.deleted }}/${targets.size} file(s) unlinked",
+                    ShredLogLevel.WARNING
+                )
+            }
+
             _toolkitState.update { st ->
                 val remainingMounted = st.shredder.mountedFiles.filterNot { mf ->
                     fileResults.any { fr -> fr.deleted && fr.originalName == mf.displayName }
@@ -1471,6 +1506,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                         mountedFiles = remainingMounted,
                         isShredding = false,
                         progress = null,
+                        statusLogs = (st.shredder.statusLogs + completionLog).takeLast(120),
                         lastBatchResult = batch,
                         error = lastErr
                     )
@@ -1562,11 +1598,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
         _toolkitState.update {
             it.copy(
-                activeSubTab = ToolkitSubTab.STEGO,
                 stego = it.stego.copy(hiddenPayloadInput = last, error = null, statusMessage = "Loaded encrypted payload from Encrypt tab.")
             )
         }
-        _currentTab.value = VaultTab.TOOLKIT
+        _currentTab.value = VaultTab.STEGO
     }
 
     fun encodeStegoPreview() {

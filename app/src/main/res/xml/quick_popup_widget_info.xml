@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="28dp"
+    android:minHeight="28dp"
+    android:targetCellWidth="1"
+    android:targetCellHeight="1"
+    android:maxResizeWidth="70dp"
+    android:maxResizeHeight="70dp"
+    android:minResizeWidth="28dp"
+    android:minResizeHeight="28dp"
+    android:resizeMode="none"
+    android:widgetCategory="home_screen|keyguard"
+    android:initialLayout="@layout/widget_1x1_popup"
+    android:previewLayout="@layout/widget_1x1_popup"
+    android:updatePeriodMillis="0"
+    android:description="@string/widget_popup_1x1_description" />
