@@ -1,0 +1,6 @@
+{
+  "name": "CipherVault",
+  "description": "AES-256 and Snowden-grade NSA protocol text encryption and decryption with zero-knowledge encrypted message vault.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
